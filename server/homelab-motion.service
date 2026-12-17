@@ -1,0 +1,62 @@
+# Détection de mouvement du homelab : motion, qui lit le flux local de la
+# webcam (ustreamer) et enregistre une photo par événement.
+#
+# Installé dans /etc/systemd/system/homelab-motion.service par
+# server/install.sh si MOTION_DETECT="yes" (voir server/README.md#détection-de-mouvement).
+# Sa configuration, /etc/homelab/motion.conf, est produite par install.sh.
+#
+# Photos : /var/lib/homelab-motion/AAAA-MM-JJ/ (lien vers
+# /var/lib/private/homelab-motion), lisibles avec sudo seulement, effacées
+# après MOTION_KEEP_DAYS jours (/etc/tmpfiles.d/homelab-motion.conf).
+[Unit]
+Description=Détection de mouvement du homelab (motion, lit le flux local de la webcam)
+After=network.target homelab-webcam.service
+Wants=homelab-webcam.service
+
+[Service]
+ExecStart=/usr/bin/motion -n -c /etc/homelab/motion.conf
+Restart=always
+RestartSec=10
+
+# Compte temporaire créé à chaque démarrage, sans droits. Seul dossier
+# modifiable : celui des photos.
+DynamicUser=yes
+StateDirectory=homelab-motion
+StateDirectoryMode=0700
+
+# Aucun accès aux caméras ni aux autres périphériques : motion ne lit que le
+# flux d'ustreamer, comme l'application.
+PrivateDevices=yes
+
+# Aucun échange réseau avec une autre machine : seul 127.0.0.1 (le flux).
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+# Rien d'autre : aucun privilège, système en lecture seule.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0077
+
+# Analyse limitée à environ un demi-cœur : la détection ne doit jamais
+# ralentir le reste du serveur.
+CPUQuota=50%
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

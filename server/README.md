@@ -10,6 +10,7 @@ Point d'entrée du téléphone sur le **serveur toujours allumé** (phases 1, 2,
 | `homelab-root` | `/usr/local/lib/homelab/homelab-root` | Les seules actions qui demandent les droits root (réveil, lecture des disques et des journaux, redémarrage d'un service autorisé), permises par `sudo` avec des arguments fixes |
 | `sshd-homelab.conf` | `/etc/ssh/sshd_config.d/50-homelab.conf` | Le compte `homelab` ne peut lancer que le script |
 | `homelab-webcam.service` | `/etc/systemd/system/homelab-webcam.service` | Modèle du serveur vidéo de la webcam (ustreamer), en écoute locale uniquement, si `WEBCAM_DEVICE` est rempli |
+| `homelab-motion.service`, `homelab-motion.conf` | `/etc/systemd/system/homelab-motion.service`, `/etc/homelab/motion.conf` | Détection de mouvement (motion) sur le flux local de la webcam, si `MOTION_DETECT="yes"` |
 | `homelab-watchdog` | `/usr/local/lib/homelab/homelab-watchdog` | Surveillances lancées par des minuteurs : relance du câble vers la tour, relance du Wi-Fi puis redémarrage si Internet reste coupé |
 | `homelab-backup-export` | `/usr/local/lib/homelab/homelab-backup-export` | Seule commande permise à la clé de sauvegarde de la tour : une archive, en lecture seule, de `BACKUP_SOURCES` |
 | `install.sh` | | Installation, ajout d'une clé (« actions » ou terminal), désinstallation |
@@ -194,6 +195,47 @@ Pour la redémarrer depuis l'application si elle se fige : ajouter `homelab-webc
 
 Un autre serveur vidéo reste possible : `WEBCAM_DEVICE` vide et `WEBCAM_PORT` seul. Il doit alors n'écouter que sur `127.0.0.1` (vérifier avec `ss -ltnp`). L'application lit le flux MJPEG à l'adresse `/stream`, celle d'ustreamer. Avec `WEBCAM_PORT` vide, plus aucun tunnel n'est possible.
 
+## Détection de mouvement
+
+Une photo est enregistrée à chaque passage devant la webcam. Dans `/etc/homelab/homelab.conf` :
+
+```bash
+MOTION_DETECT="yes"
+MOTION_THRESHOLD_PCT=2     # part de l'image qui doit changer, en %
+MOTION_KEEP_DAYS=7         # photos effacées après ce nombre de jours
+```
+
+Puis relancer `install.sh`. Il :
+
+- installe `motion` (paquet Debian) et le lance comme service, `homelab-motion`, avec un compte temporaire sans aucun droit ;
+- lui fait lire le **flux local** de la webcam (`http://127.0.0.1:WEBCAM_PORT/stream`), sans ouvrir la caméra : une caméra ne sert en général qu'un programme à la fois, et l'application doit continuer à la voir. Le service n'a d'ailleurs accès à aucun périphérique (`PrivateDevices=yes`) ;
+- désactive le service `motion` du paquet Debian s'il est actif, car lui ouvrirait la caméra directement (le paquet reste installé) ;
+- coupe le flux et la page de contrôle propres à motion : rien de nouveau n'écoute sur le réseau, et le service ne peut joindre que `127.0.0.1` ;
+- fait effacer les photos après `MOTION_KEEP_DAYS` jours, selon leur date d'écriture (`/etc/tmpfiles.d/homelab-motion.conf`, appliqué une fois par jour par systemd).
+
+Comment ça décide :
+
+- motion compare chaque image (2 par seconde) aux précédentes. Il faut que `MOTION_THRESHOLD_PCT` % des pixels changent pendant 3 images d'affilée, soit 1,5 s ;
+- si plus de 40 % de l'image change d'un coup (lumière allumée, nuage), c'est ignoré ;
+- un passage se termine après 30 s sans mouvement. Une seule photo est gardée par passage, celle où le plus de pixels ont changé, enregistrée à la fin du passage. Deux allers-retours en moins de 30 s donnent donc une seule photo ;
+- motion compare la **luminosité**, pas les couleurs : un objet de la même luminosité que le fond peut passer inaperçu. Il détecte ce qui bouge, il ne reconnaît pas une personne. Un écran allumé ou un rideau qui bouge peut déclencher une photo : monter `MOTION_THRESHOLD_PCT` dans ce cas.
+
+Voir les photos (rangées par jour) :
+
+```bash
+sudo ls -R /var/lib/homelab-motion
+```
+
+Elles ne sont lisibles qu'avec `sudo`. Pour en récupérer une journée sur une autre machine, depuis celle-ci :
+
+```bash
+ssh -t UTILISATEUR@SERVEUR 'sudo tar -C /var/lib/homelab-motion -cf - AAAA-MM-JJ' | tar -xf -
+```
+
+Coût, mesuré en test avec motion 4.6 sur un flux 1280x720 : environ 2 % d'un cœur et 75 Mo de mémoire. Le service est de toute façon plafonné à un demi-cœur. Motion regarde le flux en permanence : ustreamer ne ralentit donc plus à 1 image par seconde, mais il transmet les images sans les recalculer. Une photo pèse environ 100 à 200 Ko.
+
+Au démarrage, le journal affiche une fois `Error capturing first image` : motion n'a pas encore reçu d'image, et se connecte une seconde plus tard. Ce n'est pas un problème.
+
 ## Surveillances
 
 Un serveur qu'on ne peut plus joindre ne sert plus à rien, et personne n'est sur place pour le relancer. Deux surveillances facultatives, dans `/etc/homelab/homelab.conf` :
@@ -251,6 +293,8 @@ Puis relancer `sudo ~/homelab-control/server/install.sh` : il vérifie chaque da
 | `relay_failed` alors que la tour est allumée | Clé du serveur pas encore autorisée sur la tour (`tower/install.sh add-key`), `TOWER_KEY_FROM` sans l'adresse du serveur, ou pare-feu de la tour |
 | `relay_failed` après une réinstallation de la tour | Son empreinte a changé : `sudo -u homelab rm /var/lib/homelab/.ssh/known_hosts_tower`, puis réessayer |
 | Webcam : « NO LIVE VIDEO » dans l'application | Caméra débranchée, ou mauvais `WEBCAM_DEVICE` (`ls -l /dev/v4l/by-id/`) ; `journalctl -u homelab-webcam -n 20` |
+| Détection de mouvement : aucune photo | `journalctl -u homelab-motion -n 30` ; la webcam doit marcher (`homelab-webcam` actif) ; seuil trop haut (baisser `MOTION_THRESHOLD_PCT`) |
+| Détection de mouvement : trop de photos | Lumière, écran ou rideau dans le champ : monter `MOTION_THRESHOLD_PCT`, ou orienter la caméra autrement |
 | Test à la main depuis le serveur | `sudo -u homelab ssh -i /var/lib/homelab/.ssh/id_tower -o HostKeyAlias=homelab-tower -o UserKnownHostsFile=/var/lib/homelab/.ssh/known_hosts_tower homelab@ADRESSE_DE_LA_TOUR status` |
 
 ## Désinstaller
@@ -259,4 +303,4 @@ Puis relancer `sudo ~/homelab-control/server/install.sh` : il vérifie chaque da
 sudo ~/homelab-control/server/install.sh uninstall
 ```
 
-Retire les scripts, le minuteur d'allumage, le serveur vidéo de la webcam, la règle `sudo` et le réglage SSH. La configuration, le journal et le compte `homelab` sont conservés : la commande pour les effacer est affichée.
+Retire les scripts, le minuteur d'allumage, le serveur vidéo de la webcam, la détection de mouvement, la règle `sudo` et le réglage SSH. La configuration, le journal, le compte `homelab` et les photos déjà prises sont conservés (les photos jusqu'à leur date d'effacement) : la commande pour effacer le reste est affichée.

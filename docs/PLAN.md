@@ -117,6 +117,7 @@ Codes de sortie : 0 = ok, 1 = échec, 2 = commande refusée.
 | Verrou de l'application | local_auth, flutter_secure_storage | Empreinte digitale ; stockage chiffré en AES-GCM, clé protégée par le Keystore d'Android |
 | Côté machines | Bash, systemd, sudoers, `authorized_keys` | Rien à installer, rien de nouveau qui tourne en permanence |
 | Webcam (si elle est configurée) | ustreamer, paquet Debian | Serveur vidéo léger : transmet tel quel le flux déjà compressé par la caméra, ralentit quand personne ne regarde |
+| Détection de mouvement (si elle est activée) | motion, paquet Debian | Lit le flux local d'ustreamer sans prendre la caméra ; une photo par passage, effacée après quelques jours |
 
 ## Points à vérifier pendant le développement
 

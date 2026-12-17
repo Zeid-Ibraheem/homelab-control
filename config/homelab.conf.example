@@ -45,6 +45,14 @@ WEBCAM_RESOLUTION="1280x720"       # demandée à la caméra (elle prend la plus
 WEBCAM_FPS=5                       # images par seconde ; en 1280x720, compter environ
                                    # 25 Mo par minute regardée (estimation)
 
+# ── Détection de mouvement (utilisé sur le serveur) ────────────────────────
+# motion lit le flux local de la webcam (il faut WEBCAM_PORT) et enregistre une
+# photo par passage. Voir server/README.md, « Détection de mouvement ».
+MOTION_DETECT=""                   # "yes" : détection active. Vide ou "no" : rien
+MOTION_THRESHOLD_PCT=2             # part de l'image qui doit changer, en % (1 à 50) :
+                                   # plus bas = plus sensible, plus de fausses alertes
+MOTION_KEEP_DAYS=7                 # photos effacées après ce nombre de jours (1 à 365)
+
 # ── Surveillances du serveur (utilisé sur le serveur) ──────────────────────
 LINK_WATCHDOG=""                   # "yes" : toutes les 2 minutes, relance la carte
                                    # LINK_INTERFACE si le câble n'a plus de signal

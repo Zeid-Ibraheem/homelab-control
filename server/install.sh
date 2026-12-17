@@ -15,7 +15,8 @@
 #                                           autorise la clé de sauvegarde de la tour sur TON
 #                                           compte : elle ne peut lancer que l'export en
 #                                           lecture seule de BACKUP_SOURCES
-#   sudo server/install.sh uninstall        retire scripts, minuteurs, surveillances, webcam, règle sudo et réglage SSH
+#   sudo server/install.sh uninstall        retire scripts, minuteurs, surveillances, webcam,
+#                                           détection de mouvement, règle sudo et réglage SSH
 #
 # Aucune valeur personnelle ici : tout vient de /etc/homelab/homelab.conf.
 # =============================================================================
@@ -33,6 +34,8 @@ SUDOERS=/etc/sudoers.d/homelab
 SSHD_DROPIN=/etc/ssh/sshd_config.d/50-homelab.conf
 LOGDIR=/var/log/homelab
 UNITDIR=/etc/systemd/system
+MOTION_CONF=/etc/homelab/motion.conf
+MOTION_TMPFILES=/etc/tmpfiles.d/homelab-motion.conf
 
 say() { printf '%s\n' "$*"; }
 ok()  { printf '✓ %s\n' "$*"; }
@@ -116,6 +119,65 @@ install_webcam() {
     ok "webcam : ustreamer en écoute sur 127.0.0.1:$WEBCAM_PORT seulement ($WEBCAM_DEVICE, ${WEBCAM_RESOLUTION:-1280x720}, ${WEBCAM_FPS:-5} images/s)"
   else
     say "  ! le serveur vidéo ne démarre pas ($state) : journalctl -u homelab-webcam -n 20"
+  fi
+}
+
+# Détection de mouvement (MOTION_DETECT="yes") : motion lit le flux local de
+# la webcam (127.0.0.1:WEBCAM_PORT/stream) sans ouvrir la caméra, et garde une
+# photo par événement pendant MOTION_KEEP_DAYS jours. Vide ou « no » : retirée
+# (les photos déjà prises restent, jusqu'à leur date d'effacement).
+remove_motion() {
+  if [ -e "$UNITDIR/homelab-motion.service" ] || [ -e "$MOTION_CONF" ] || [ -e "$MOTION_TMPFILES" ]; then
+    systemctl disable --now homelab-motion.service 2>/dev/null || true
+    rm -f "$UNITDIR/homelab-motion.service" "$MOTION_CONF"
+    systemctl daemon-reload
+    # La règle d'effacement reste tant que des photos existent.
+    [ -n "$(ls -A /var/lib/private/homelab-motion 2>/dev/null)" ] || rm -f "$MOTION_TMPFILES"
+    ok "détection de mouvement retirée"
+  fi
+}
+
+install_motion() {
+  local tmp state w h pct=${MOTION_THRESHOLD_PCT:-2} days=${MOTION_KEEP_DAYS:-7} res=${WEBCAM_RESOLUTION:-1280x720}
+  if [ "${MOTION_DETECT:-}" != "yes" ]; then
+    remove_motion
+    return 0
+  fi
+  if ! command -v motion >/dev/null 2>&1; then
+    say "→ Installation de : motion"
+    apt-get install -y --no-install-recommends motion
+  fi
+  # Le service du paquet Debian ouvrirait la caméra elle-même (/dev/video0),
+  # et la prendrait à ustreamer : il est désactivé, sans être désinstallé.
+  if systemctl is-enabled --quiet motion.service 2>/dev/null || systemctl is-active --quiet motion.service 2>/dev/null; then
+    systemctl disable --now motion.service 2>/dev/null || true
+    ok "service « motion » du paquet Debian désactivé (il ouvrirait la caméra lui-même)"
+  fi
+  # Valeurs vérifiées par check_conf : chiffres seulement.
+  w=${res%x*}
+  h=${res#*x}
+  tmp=$(mktemp)
+  sed -e "s|@PORT@|$WEBCAM_PORT|" -e "s|@WIDTH@|$w|" -e "s|@HEIGHT@|$h|"       -e "s|@THRESHOLD@|$(( w * h * pct / 100 ))|" "$HERE/homelab-motion.conf" > "$tmp"
+  install -m 644 "$tmp" "$MOTION_CONF"
+  # Effacement automatique par systemd-tmpfiles-clean.timer (une fois par jour),
+  # selon la date d'écriture : regarder une photo ne prolonge pas sa vie.
+  printf '# Photos de la détection de mouvement du homelab (server/install.sh).
+e /var/lib/private/homelab-motion - - - m:%sd
+' \
+    "$days" > "$tmp"
+  install -m 644 "$tmp" "$MOTION_TMPFILES"
+  rm -f "$tmp"
+  install -m 644 "$HERE/homelab-motion.service" "$UNITDIR/homelab-motion.service"
+  systemctl daemon-reload
+  # Comme pour la webcam : un souci ici n'arrête pas le reste de l'installation.
+  systemctl enable homelab-motion.service || true
+  systemctl restart homelab-motion.service || true
+  sleep 2
+  state=$(systemctl is-active homelab-motion.service 2>/dev/null || true)
+  if [ "$state" = "active" ]; then
+    ok "détection de mouvement : flux 127.0.0.1:$WEBCAM_PORT, seuil $pct % de l'image, photos gardées $days jours (sudo ls /var/lib/homelab-motion)"
+  else
+    say "  ! la détection de mouvement ne démarre pas ($state) : journalctl -u homelab-motion -n 20"
   fi
 }
 
@@ -268,6 +330,19 @@ check_conf() {
       || { say "  ✗ WEBCAM_RESOLUTION : largeur x hauteur, par exemple 1280x720"; bad=1; }
     hl_in_range "${WEBCAM_FPS:-5}" 1 60 || { say "  ✗ WEBCAM_FPS doit être un nombre entre 1 et 60"; bad=1; }
   fi
+  case "${MOTION_DETECT:-}" in
+    ""|no) ;;
+    yes)
+      hl_in_range "${WEBCAM_PORT:-}" 1024 65535 \
+        || { say "  ✗ MOTION_DETECT=\"yes\" : il faut aussi WEBCAM_PORT (le flux de la webcam), entre 1024 et 65535"; bad=1; }
+      hl_valid_resolution "${WEBCAM_RESOLUTION:-1280x720}" \
+        || { say "  ✗ WEBCAM_RESOLUTION : largeur x hauteur, par exemple 1280x720"; bad=1; }
+      hl_in_range "${MOTION_THRESHOLD_PCT:-2}" 1 50 \
+        || { say "  ✗ MOTION_THRESHOLD_PCT doit être un nombre entre 1 et 50 (% de l'image)"; bad=1; }
+      hl_in_range "${MOTION_KEEP_DAYS:-7}" 1 365 \
+        || { say "  ✗ MOTION_KEEP_DAYS doit être un nombre de jours entre 1 et 365"; bad=1; } ;;
+    *) say "  ✗ MOTION_DETECT : « yes », « no » ou vide"; bad=1 ;;
+  esac
   for u in ${SERVER_SMART_DEVICES:-}; do
     hl_valid_disk "$u" || { say "  ✗ SERVER_SMART_DEVICES : « $u » n'est pas un disque (/dev/nvme0n1, /dev/sda, /dev/disk/by-id/…)"; bad=1; }
   done
@@ -428,6 +503,9 @@ do_install() {
   # 9 bis. Serveur vidéo de la webcam (WEBCAM_DEVICE), ou rien si la valeur est vide
   install_webcam
 
+  # 9 bis bis. Détection de mouvement sur le flux de la webcam (MOTION_DETECT)
+  install_motion
+
   # 9 ter. Surveillances du câble et d'Internet (LINK_WATCHDOG, NET_WATCHDOG_CONNECTION)
   install_watchdogs
 
@@ -489,6 +567,7 @@ do_uninstall() {
     rm -f "$UNITDIR/homelab-webcam.service"
     systemctl daemon-reload
   fi
+  remove_motion
   for u in homelab-link-watchdog homelab-net-watchdog; do
     if [ -e "$UNITDIR/$u.timer" ] || [ -e "$UNITDIR/$u.service" ]; then
       systemctl disable --now "$u.timer" 2>/dev/null || true
@@ -502,8 +581,8 @@ do_uninstall() {
     rm -f "$SSHD_DROPIN"
     reload_ssh || true
   fi
-  ok "scripts, minuteurs, surveillances, serveur vidéo, règle sudo et réglage SSH retirés"
-  say "Conservés : $CONF, $LOGDIR, le compte $HL_USER et ses clés."
+  ok "scripts, minuteurs, surveillances, serveur vidéo, détection de mouvement, règle sudo et réglage SSH retirés"
+  say "Conservés : $CONF, $LOGDIR, le compte $HL_USER et ses clés, les photos de /var/lib/private/homelab-motion."
   say "Pour tout effacer : sudo userdel -r $HL_USER; sudo groupdel $HL_USER; sudo rm -rf $LOGDIR /etc/homelab"
 }
 
