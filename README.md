@@ -43,7 +43,7 @@ flowchart LR
 - Surveiller les deux machines : processeur, mémoire, températures, réseau, disques (SMART), services, avec un bouton pour redémarrer ceux que j'autorise.
 - Ouvrir un terminal SSH sur le serveur ou sur la tour.
 - Regarder la webcam, sans exposer aucun port (elle passe par un tunnel SSH).
-- Prendre une photo quand quelque chose bouge devant la webcam, gardée quelques jours sur le serveur.
+- Enregistrer chaque mouvement devant la webcam (heure à la seconde, photos tout du long), et le revoir dans l'appli sous la vidéo en direct.
 - Garder un journal de toutes les actions.
 
 ## La sécurité

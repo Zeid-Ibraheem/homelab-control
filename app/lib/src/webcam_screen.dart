@@ -1,22 +1,28 @@
 // Webcam : flux vidéo du serveur, par un tunnel SSH vers son port local
 // (aucun port vidéo n'est exposé sur le réseau). La réception se fait dans un
-// fil séparé (voir webcam_feed.dart) ; cet écran ne fait qu'afficher.
+// fil séparé (voir webcam_feed.dart) ; cet écran ne fait qu'afficher. Si la
+// détection de mouvement est active, la liste des mouvements s'affiche sous la
+// vidéo (voir motion_screen.dart).
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'motion_screen.dart';
 import 'ssh_link.dart';
 import 'webcam_feed.dart';
 
 class WebcamScreen extends StatefulWidget {
-  const WebcamScreen({super.key, required this.link, required this.port});
+  const WebcamScreen({super.key, required this.link, required this.port, this.motion = false});
 
   final SshLink link;
 
   /// Port du serveur vidéo, sur le serveur lui-même (127.0.0.1).
   final int port;
+
+  /// Détection de mouvement active : liste des mouvements sous la vidéo.
+  final bool motion;
 
   @override
   State<WebcamScreen> createState() => _WebcamScreenState();
@@ -123,24 +129,46 @@ class _WebcamScreenState extends State<WebcamScreen> {
           IconButton(tooltip: 'Relancer', icon: const Icon(Icons.refresh), onPressed: () => unawaited(_start())),
         ],
       ),
-      backgroundColor: Colors.black,
-      body: Center(
-        child: _error != null
-            ? Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(_error!, textAlign: TextAlign.center),
-                    const SizedBox(height: 16),
-                    FilledButton(onPressed: () => unawaited(_start()), child: const Text('Réessayer')),
-                  ],
-                ),
-              )
-            : image == null
-                ? const CircularProgressIndicator()
-                : RawImage(image: image, fit: BoxFit.contain),
-      ),
+      backgroundColor: widget.motion ? null : Colors.black,
+      body: widget.motion ? _withMotion(context) : _video(),
+    );
+  }
+
+  /// Vidéo en haut (45 % de la hauteur de l'écran au plus), mouvements en dessous.
+  Widget _withMotion(BuildContext context) {
+    final image = _image;
+    return Column(
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
+          child: AspectRatio(
+            aspectRatio: image == null ? 16 / 9 : image.width / image.height,
+            child: ColoredBox(color: Colors.black, child: _video()),
+          ),
+        ),
+        Expanded(child: MotionEventList(link: widget.link)),
+      ],
+    );
+  }
+
+  Widget _video() {
+    final image = _image;
+    return Center(
+      child: _error != null
+          ? SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_error!, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton(onPressed: () => unawaited(_start()), child: const Text('Réessayer')),
+                ],
+              ),
+            )
+          : image == null
+              ? const CircularProgressIndicator()
+              : RawImage(image: image, fit: BoxFit.contain),
     );
   }
 }

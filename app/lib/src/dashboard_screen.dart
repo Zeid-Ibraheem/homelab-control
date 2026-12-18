@@ -467,7 +467,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
           runSpacing: 8,
           children: [
             OutlinedButton.icon(
-              onPressed: port == null ? null : () => _open(WebcamScreen(link: _link, port: port)),
+              onPressed: port == null ? null : () => _open(WebcamScreen(link: _link, port: port, motion: s.motion)),
               icon: const Icon(Icons.videocam_outlined),
               label: Text(port == null ? 'Webcam (non configurée)' : 'Webcam'),
             ),

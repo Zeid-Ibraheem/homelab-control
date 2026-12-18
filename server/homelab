@@ -19,6 +19,9 @@
 #   restart S       redémarre le service S du serveur, s'il est dans SERVER_RESTARTABLE
 #   tower-restart S redémarre le service S de la tour (autorisé par sa configuration)
 #   log [N]         les N dernières actions du journal (1 à 200, défaut 20)
+#   motion-events [N]       les N derniers mouvements détectés devant la webcam
+#                           (1 à 200, défaut 50), avec les noms de leurs photos
+#   motion-picture ID PHOTO une photo d'un mouvement, en JPEG encodé en base64
 #   actions         liste des actions disponibles
 #   version         version du script
 # En local seulement (jamais via SSH) :
@@ -41,6 +44,9 @@ RELAY_KNOWN=/var/lib/homelab/.ssh/known_hosts_tower
 RELAY_TIMEOUT=10        # secondes, pour une commande relayée vers la tour
 FOLLOW_TRIES=54         # wake-follow : 54 essais, toutes les 10 s (9 minutes)
 FOLLOW_PAUSE=10
+MOTION_DIR=/var/lib/homelab-motion   # photos de la détection de mouvement
+MOTION_MAX_NAMES=400    # photos listées au plus par mouvement (réparties sur sa durée)
+MOTION_MAX_BYTES=3145728  # taille maximale d'une photo envoyée (3 Mo)
 
 # En local uniquement (jamais via SSH), les chemins peuvent être changés pour les tests.
 if [ -z "${SSH_CONNECTION:-}" ]; then
@@ -49,6 +55,7 @@ if [ -z "${SSH_CONNECTION:-}" ]; then
   STATE_DIR=${HOMELAB_STATE:-$STATE_DIR}
   FOLLOW_TRIES=${HOMELAB_FOLLOW_TRIES:-$FOLLOW_TRIES}
   FOLLOW_PAUSE=${HOMELAB_FOLLOW_PAUSE:-$FOLLOW_PAUSE}
+  MOTION_DIR=${HOMELAB_MOTION_DIR:-$MOTION_DIR}
 fi
 [[ $FOLLOW_TRIES =~ ^[1-9][0-9]{0,3}$ ]] || FOLLOW_TRIES=54
 [[ $FOLLOW_PAUSE =~ ^[0-9]{1,3}$ ]] || FOLLOW_PAUSE=10
@@ -160,9 +167,11 @@ tower_json() { # tower_json [COMMANDE] : réponse de la tour à « status » (ou
   fi
 }
 
-webcam_json() { # port local de la webcam (joignable par tunnel SSH), ou null
+webcam_json() { # port local de la webcam (joignable par tunnel SSH) et détection de mouvement, ou null
+  local motion=false
+  [ "${MOTION_DETECT:-}" = yes ] && motion=true
   if hl_in_range "${WEBCAM_PORT:-}" 1 65535; then
-    printf '"webcam":{"port":%d}' "$WEBCAM_PORT"
+    printf '"webcam":{"port":%d,"motion":%s}' "$WEBCAM_PORT" "$motion"
   else
     printf '"webcam":null'
   fi
@@ -327,8 +336,63 @@ cmd_log() { # cmd_log N
   printf ']}\n'
 }
 
+# Mouvements détectés : un dossier par événement, events/AAAAMMJJ-HHMMSS/
+# (heure locale du début), des photos HHMMSS-NN.jpg, 2 par seconde de mouvement.
+# Les dossiers sont écrits par motion (compte homelab-motion) : chaque nom est
+# vérifié, et les liens symboliques sont refusés.
+cmd_motion_events() { # cmd_motion_events N : du plus récent au plus ancien
+  local enabled=false first=1 count=0 i d id line mtime name start end step j
+  local -a dirs names
+  [ "${MOTION_DETECT:-}" = yes ] && enabled=true
+  shopt -s nullglob
+  dirs=("$MOTION_DIR"/events/*)
+  printf '{"ok":true,"time":%s,"enabled":%s,"events":[' "$(hl_json_str "$(hl_now)")" "$enabled"
+  for ((i = ${#dirs[@]} - 1; i >= 0 && count < $1; i--)); do
+    d=${dirs[i]}
+    id=${d##*/}
+    [[ $id =~ ^[0-9]{8}-[0-9]{6}$ ]] && [ -d "$d" ] && [ ! -L "$d" ] || continue
+    # Photos dans l'ordre où elles ont été prises (un mouvement peut passer minuit).
+    names=()
+    mtime=
+    while read -r line; do
+      name=${line#* }
+      name=${name##*/}
+      [[ $name =~ ^[0-9]{6}-[0-9]{2}\.jpg$ ]] || continue
+      names+=("${name%.jpg}")
+      mtime=${line%% *}
+    done < <(stat -c '%Y %n' -- "$d"/*.jpg 2>/dev/null | sort -n -s -k1,1)
+    [ "${#names[@]}" -gt 0 ] || continue
+    start=$(date -d "${id:0:8} ${id:9:2}:${id:11:2}:${id:13:2}" --iso-8601=seconds 2>/dev/null) || continue
+    end=$(hl_iso "$mtime")
+    if [ "$first" -eq 1 ]; then first=0; else printf ','; fi
+    printf '{"id":"%s","start":"%s","end":"%s","count":%d,"pictures":[' "$id" "$start" "$end" "${#names[@]}"
+    # Trop de photos : une sur « step », la dernière toujours comprise.
+    step=$(( (${#names[@]} + MOTION_MAX_NAMES - 1) / MOTION_MAX_NAMES ))
+    for ((j = 0; j < ${#names[@]}; j += step)); do
+      [ "$j" -eq 0 ] || printf ','
+      printf '"%s"' "${names[j]}"
+    done
+    if (( (${#names[@]} - 1) % step != 0 )); then printf ',"%s"' "${names[-1]}"; fi
+    printf ']}'
+    count=$((count + 1))
+  done
+  printf ']}\n'
+}
+
+cmd_motion_picture() { # cmd_motion_picture ID PHOTO (déjà vérifiés)
+  local d="$MOTION_DIR/events/$1" f size
+  f="$d/$2.jpg"
+  [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$f" ] && [ ! -L "$f" ] || hl_fail_json not_found "photo introuvable (effacée ?)"
+  size=$(stat -c %s -- "$f" 2>/dev/null) || hl_fail_json not_found "photo introuvable"
+  [ "$size" -le "$MOTION_MAX_BYTES" ] || hl_fail_json too_big "photo trop grande"
+  printf '{"ok":true,"id":"%s","name":"%s","time":"%s","jpeg":"' "$1" "$2" "$(hl_iso "$(stat -c %Y -- "$f")")"
+  # nofollow : refuse un lien symbolique posé entre la vérification et la lecture.
+  dd if="$f" iflag=nofollow bs="$MOTION_MAX_BYTES" count=1 status=none | base64 -w0
+  printf '"}\n'
+}
+
 cmd_actions() {
-  printf '{"ok":true,"actions":["status","health","wake","tower-off","tower-reboot","extend","extend-min","off-in","hold","restart","tower-restart","log","actions","version"]}\n'
+  printf '{"ok":true,"actions":["status","health","wake","tower-off","tower-reboot","extend","extend-min","off-in","hold","restart","tower-restart","log","motion-events","motion-picture","actions","version"]}\n'
 }
 
 cmd_version() {
@@ -399,6 +463,16 @@ case "$ACTION" in
     N=${ARGS[1]:-20}
     hl_in_range "$N" 1 200 || hl_refuse "bad_args" "N doit être compris entre 1 et 200"
     cmd_log "$N" ;;
+  motion-events)
+    [ "$NARGS" -le 2 ] || hl_refuse "bad_args" "usage : motion-events [N]"
+    N=${ARGS[1]:-50}
+    hl_in_range "$N" 1 200 || hl_refuse "bad_args" "N doit être compris entre 1 et 200"
+    cmd_motion_events "$N" ;;
+  motion-picture)
+    [ "$NARGS" -eq 3 ] || hl_refuse "bad_args" "usage : motion-picture AAAAMMJJ-HHMMSS HHMMSS-NN"
+    [[ ${ARGS[1]} =~ ^[0-9]{8}-[0-9]{6}$ && ${ARGS[2]} =~ ^[0-9]{6}-[0-9]{2}$ ]] \
+      || hl_refuse "bad_args" "usage : motion-picture AAAAMMJJ-HHMMSS HHMMSS-NN"
+    cmd_motion_picture "${ARGS[1]}" "${ARGS[2]}" ;;
   actions|help)
     [ "$NARGS" -le 1 ] || hl_refuse "bad_args" "actions ne prend pas d'argument"
     cmd_actions ;;

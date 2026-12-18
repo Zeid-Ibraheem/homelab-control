@@ -24,6 +24,12 @@ String clock(DateTime t) => '${two(t.hour)}:${two(t.minute)}';
 /// Date et heure courtes : « 18/10 18:30 ».
 String shortDate(DateTime t) => '${two(t.day)}/${two(t.month)} ${clock(t)}';
 
+/// Heure à la seconde : « 18:30:05 ».
+String clockSeconds(DateTime t) => '${clock(t)}:${two(t.second)}';
+
+/// Date et heure à la seconde : « 18/10 18:30:05 ».
+String shortDateSeconds(DateTime t) => '${two(t.day)}/${two(t.month)} ${clockSeconds(t)}';
+
 const _days = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];
 
 /// Moment à venir : « 18:30 », « demain 18:30 » ou « lun. 18:30 ».

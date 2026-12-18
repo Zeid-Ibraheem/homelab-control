@@ -1,13 +1,14 @@
 # Détection de mouvement du homelab : motion, qui lit le flux local de la
-# webcam (ustreamer) et enregistre une photo par événement.
+# webcam (ustreamer) et enregistre 2 photos par seconde de mouvement.
 #
 # Installé dans /etc/systemd/system/homelab-motion.service par
 # server/install.sh si MOTION_DETECT="yes" (voir server/README.md#détection-de-mouvement).
 # Sa configuration, /etc/homelab/motion.conf, est produite par install.sh.
 #
-# Photos : /var/lib/homelab-motion/AAAA-MM-JJ/ (lien vers
-# /var/lib/private/homelab-motion), lisibles avec sudo seulement, effacées
-# après MOTION_KEEP_DAYS jours (/etc/tmpfiles.d/homelab-motion.conf).
+# Photos : /var/lib/homelab-motion/events/AAAAMMJJ-HHMMSS/, journal :
+# /var/lib/homelab-motion/events.log. Lisibles par le groupe homelab-motion
+# (le compte homelab en fait partie, pour l'application), effacées après
+# MOTION_KEEP_DAYS jours (/etc/tmpfiles.d/homelab-motion.conf).
 [Unit]
 Description=Détection de mouvement du homelab (motion, lit le flux local de la webcam)
 After=network.target homelab-webcam.service
@@ -18,11 +19,12 @@ ExecStart=/usr/bin/motion -n -c /etc/homelab/motion.conf
 Restart=always
 RestartSec=10
 
-# Compte temporaire créé à chaque démarrage, sans droits. Seul dossier
-# modifiable : celui des photos.
-DynamicUser=yes
+# Compte système sans droits ni connexion, créé par install.sh. Seul dossier
+# modifiable : celui des photos, lisible par son groupe.
+User=homelab-motion
+Group=homelab-motion
 StateDirectory=homelab-motion
-StateDirectoryMode=0700
+StateDirectoryMode=0750
 
 # Aucun accès aux caméras ni aux autres périphériques : motion ne lit que le
 # flux d'ustreamer, comme l'application.
@@ -39,6 +41,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+RemoveIPC=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
@@ -51,7 +54,7 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-UMask=0077
+UMask=0027
 
 # Analyse limitée à environ un demi-cœur : la détection ne doit jamais
 # ralentir le reste du serveur.

@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# =============================================================================
+# homelab-motion-event : journal de la détection de mouvement.
+#
+# Lancé par motion (homelab-motion.service, compte homelab-motion) au début et
+# à la fin de chaque événement :
+#   homelab-motion-event start AAAAMMJJ-HHMMSS
+#   homelab-motion-event end   AAAAMMJJ-HHMMSS
+# L'identifiant est l'heure de début de l'événement, et le nom de son dossier
+# de photos (events/AAAAMMJJ-HHMMSS/).
+#
+# Écrit une ligne lisible dans /var/lib/homelab-motion/events.log :
+#   2026-12-18 14:30:05  début   20261218-143005
+#   2026-12-18 14:31:12  fin     20261218-143005  37 photos, 1 min 07
+# L'heure de fin est celle de la dernière photo. Au-delà de 1 Mo, l'ancien
+# journal devient events.log.1. Ce journal est fait pour être lu ; les photos
+# et leurs heures, elles, sont lues dans les dossiers (homelab motion-events).
+# =============================================================================
+set -uo pipefail
+umask 027
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+DIR=${HOMELAB_MOTION_DIR:-/var/lib/homelab-motion}
+LOG=$DIR/events.log
+MAX_LOG=1048576
+
+[ "$#" -eq 2 ] || { echo "usage : homelab-motion-event start|end AAAAMMJJ-HHMMSS" >&2; exit 2; }
+case "$1" in start|end) ;; *) echo "usage : homelab-motion-event start|end AAAAMMJJ-HHMMSS" >&2; exit 2 ;; esac
+[[ $2 =~ ^[0-9]{8}-[0-9]{6}$ ]] || { echo "identifiant invalide" >&2; exit 2; }
+id=$2
+
+if [ -f "$LOG" ] && [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt "$MAX_LOG" ]; then
+  mv -f "$LOG" "$LOG.1"
+fi
+
+started=$(date -d "${id:0:8} ${id:9:2}:${id:11:2}:${id:13:2}" +%s 2>/dev/null) || exit 1
+
+if [ "$1" = start ]; then
+  printf '%s  début   %s\n' "$(date -d "@$started" '+%F %T')" "$id" >> "$LOG"
+  exit 0
+fi
+
+# Fin : nombre de photos et heure de la dernière (ou maintenant, sans photo).
+n=0
+last=$started
+shopt -s nullglob
+for f in "$DIR/events/$id"/*.jpg; do
+  n=$((n + 1))
+  t=$(stat -c %Y "$f" 2>/dev/null) || continue
+  [ "$t" -gt "$last" ] && last=$t
+done
+[ "$n" -gt 0 ] || last=$(date +%s)
+d=$((last - started))
+if [ "$d" -lt 60 ]; then
+  len="$d s"
+else
+  printf -v len '%d min %02d' $((d / 60)) $((d % 60))
+fi
+printf '%s  fin     %s  %d photo%s, %s\n' "$(date -d "@$last" '+%F %T')" "$id" "$n" "$([ "$n" -gt 1 ] && echo s)" "$len" >> "$LOG"

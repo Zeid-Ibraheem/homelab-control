@@ -1,6 +1,7 @@
 // Contrat d'échange avec le script « homelab » du serveur : commandes envoyées
 // et réponses JSON (voir server/README.md et tower/README.md).
 import 'dart:convert';
+import 'dart:typed_data';
 
 /// Les seules commandes que l'application fabrique. Le serveur vérifie de
 /// toute façon chaque commande reçue.
@@ -18,6 +19,21 @@ abstract final class Cmd {
   static String offIn(int minutes) => 'off-in ${_check(minutes, 1, 10080)}';
   static String hold(bool on) => on ? 'hold on' : 'hold off';
   static String log(int count) => 'log ${_check(count, 1, 200)}';
+
+  /// Les [count] derniers mouvements détectés devant la webcam.
+  static String motionEvents(int count) => 'motion-events ${_check(count, 1, 200)}';
+
+  /// Une photo d'un mouvement : identifiant du mouvement (AAAAMMJJ-HHMMSS) et
+  /// nom de la photo (HHMMSS-NN), tels que renvoyés par « motion-events ».
+  static String motionPicture(String eventId, String picture) {
+    if (!MotionEvent.idPattern.hasMatch(eventId)) {
+      throw ArgumentError.value(eventId, 'eventId', 'identifiant de mouvement invalide');
+    }
+    if (!MotionEvent.picturePattern.hasMatch(picture)) {
+      throw ArgumentError.value(picture, 'picture', 'nom de photo invalide');
+    }
+    return 'motion-picture $eventId $picture';
+  }
 
   /// Redémarre un service du serveur (autorisé par SERVER_RESTARTABLE).
   static String restart(String service) => 'restart ${_service(service)}';
@@ -74,6 +90,7 @@ class Status {
     required this.server,
     required this.tower,
     this.webcamPort,
+    this.motion = false,
     this.wakeSpecs = const [],
     this.nextWake,
   });
@@ -83,6 +100,9 @@ class Status {
 
   /// Port local du serveur vidéo, joignable par tunnel SSH ; null = pas de webcam.
   final int? webcamPort;
+
+  /// Détection de mouvement active sur le flux de la webcam.
+  final bool motion;
 
   /// Dates d'allumage programmé, au format systemd (« Mon..Fri *-*-* 07:45:00 »).
   final List<String> wakeSpecs;
@@ -98,6 +118,7 @@ class Status {
       server: ServerState.fromJson(r.data),
       tower: TowerState.fromJson(_map(r.data['tower']) ?? const {}),
       webcamPort: webcam == null ? null : _int(webcam['port']),
+      motion: webcam?['motion'] == true,
       wakeSpecs: specs is List ? [for (final s in specs) if (s is String) s] : const [],
       nextWake: _date(schedule['next']),
     );
@@ -321,6 +342,107 @@ class JournalEntry {
         if (e is Map<String, dynamic>) JournalEntry.fromJson(e),
     ];
   }
+}
+
+/// Un mouvement détecté devant la webcam : de la première à la dernière photo.
+class MotionEvent {
+  const MotionEvent({
+    required this.id,
+    required this.start,
+    required this.end,
+    required this.count,
+    required this.pictures,
+  });
+
+  /// Heure de début, heure locale du serveur : AAAAMMJJ-HHMMSS.
+  static final idPattern = RegExp(r'^[0-9]{8}-[0-9]{6}$');
+
+  /// Photo : heure de prise (HHMMSS) et numéro dans la seconde.
+  static final picturePattern = RegExp(r'^[0-9]{6}-[0-9]{2}$');
+
+  final String id;
+  final DateTime start;
+
+  /// Heure de la dernière photo.
+  final DateTime end;
+
+  /// Nombre total de photos ; [pictures] peut n'en contenir qu'une partie,
+  /// réparties sur toute la durée, si le mouvement est très long.
+  final int count;
+  final List<String> pictures;
+
+  Duration get length => end.difference(start);
+
+  static MotionEvent? fromJson(Map<String, dynamic> e) {
+    final id = _str(e['id']);
+    final start = _date(e['start']);
+    final end = _date(e['end']);
+    final list = e['pictures'];
+    if (id == null || !idPattern.hasMatch(id) || start == null || end == null || list is! List) return null;
+    final pictures = [
+      for (final p in list)
+        if (p is String && picturePattern.hasMatch(p)) p,
+    ];
+    if (pictures.isEmpty) return null;
+    return MotionEvent(
+      id: id,
+      start: start,
+      end: end,
+      count: _int(e['count']) ?? pictures.length,
+      pictures: pictures,
+    );
+  }
+
+  /// Heure d'une photo, d'après son nom : « 14:30:05 » (heure du serveur).
+  static String pictureClock(String picture) =>
+      '${picture.substring(0, 2)}:${picture.substring(2, 4)}:${picture.substring(4, 6)}';
+}
+
+/// Réponse à « motion-events » : du mouvement le plus récent au plus ancien.
+class MotionEvents {
+  const MotionEvents({required this.enabled, required this.events, this.serverTime});
+
+  /// Détection active sur le serveur (les anciens mouvements restent lisibles
+  /// même si elle a été coupée).
+  final bool enabled;
+  final List<MotionEvent> events;
+  final DateTime? serverTime;
+
+  /// Délai sans mouvement après lequel le serveur clôt un événement (event_gap).
+  static const gap = Duration(seconds: 30);
+
+  /// Mouvement peut-être encore en cours : sa dernière photo est trop récente
+  /// pour que le serveur l'ait clos.
+  bool ongoing(MotionEvent e) {
+    final now = serverTime;
+    return enabled && now != null && now.difference(e.end) <= gap + const Duration(seconds: 5);
+  }
+
+  factory MotionEvents.fromReply(Reply r) {
+    final list = r.data['events'];
+    return MotionEvents(
+      enabled: r.data['enabled'] == true,
+      serverTime: _date(r.data['time']),
+      events: list is List
+          ? [
+              for (final e in list)
+                if (e is Map<String, dynamic>) ?MotionEvent.fromJson(e),
+            ]
+          : const [],
+    );
+  }
+}
+
+/// Photo renvoyée par « motion-picture » : le JPEG, décodé du base64.
+Uint8List motionJpegFrom(Reply r) {
+  final text = _str(r.data['jpeg']);
+  if (text == null || text.isEmpty) throw const FormatException('photo absente de la réponse');
+  final bytes = base64Decode(text);
+  // Un JPEG commence toujours par FF D8.
+  if (bytes.length < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8) {
+    throw const FormatException("ce n'est pas une photo JPEG");
+  }
+  return bytes;
 }
 
 /// Réponse à « health » : santé du serveur et de la tour.

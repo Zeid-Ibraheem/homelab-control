@@ -11,6 +11,7 @@ Point d'entrée du téléphone sur le **serveur toujours allumé** (phases 1, 2,
 | `sshd-homelab.conf` | `/etc/ssh/sshd_config.d/50-homelab.conf` | Le compte `homelab` ne peut lancer que le script |
 | `homelab-webcam.service` | `/etc/systemd/system/homelab-webcam.service` | Modèle du serveur vidéo de la webcam (ustreamer), en écoute locale uniquement, si `WEBCAM_DEVICE` est rempli |
 | `homelab-motion.service`, `homelab-motion.conf` | `/etc/systemd/system/homelab-motion.service`, `/etc/homelab/motion.conf` | Détection de mouvement (motion) sur le flux local de la webcam, si `MOTION_DETECT="yes"` |
+| `homelab-motion-event` | `/usr/local/lib/homelab/homelab-motion-event` | Lancé par motion au début et à la fin de chaque mouvement : écrit le journal `events.log` |
 | `homelab-watchdog` | `/usr/local/lib/homelab/homelab-watchdog` | Surveillances lancées par des minuteurs : relance du câble vers la tour, relance du Wi-Fi puis redémarrage si Internet reste coupé |
 | `homelab-backup-export` | `/usr/local/lib/homelab/homelab-backup-export` | Seule commande permise à la clé de sauvegarde de la tour : une archive, en lecture seule, de `BACKUP_SOURCES` |
 | `install.sh` | | Installation, ajout d'une clé (« actions » ou terminal), désinstallation |
@@ -197,7 +198,9 @@ Un autre serveur vidéo reste possible : `WEBCAM_DEVICE` vide et `WEBCAM_PORT` s
 
 ## Détection de mouvement
 
-Une photo est enregistrée à chaque passage devant la webcam. Dans `/etc/homelab/homelab.conf` :
+Tant que quelque chose bouge devant la webcam, le serveur prend 2 photos par seconde, et note le début et la fin de chaque mouvement dans un journal. L'application affiche la liste des mouvements sous la vidéo en direct, avec leurs photos.
+
+Dans `/etc/homelab/homelab.conf` :
 
 ```bash
 MOTION_DETECT="yes"
@@ -207,34 +210,54 @@ MOTION_KEEP_DAYS=7         # photos effacées après ce nombre de jours
 
 Puis relancer `install.sh`. Il :
 
-- installe `motion` (paquet Debian) et le lance comme service, `homelab-motion`, avec un compte temporaire sans aucun droit ;
+- installe `motion` (paquet Debian) et le lance comme service, `homelab-motion`, avec son propre compte système (`homelab-motion`), sans droits ni connexion possible ;
 - lui fait lire le **flux local** de la webcam (`http://127.0.0.1:WEBCAM_PORT/stream`), sans ouvrir la caméra : une caméra ne sert en général qu'un programme à la fois, et l'application doit continuer à la voir. Le service n'a d'ailleurs accès à aucun périphérique (`PrivateDevices=yes`) ;
 - désactive le service `motion` du paquet Debian s'il est actif, car lui ouvrirait la caméra directement (le paquet reste installé) ;
 - coupe le flux et la page de contrôle propres à motion : rien de nouveau n'écoute sur le réseau, et le service ne peut joindre que `127.0.0.1` ;
+- ajoute le compte `homelab` au groupe `homelab-motion`, pour que l'application puisse lire les photos (en lecture seule) ;
 - fait effacer les photos après `MOTION_KEEP_DAYS` jours, selon leur date d'écriture (`/etc/tmpfiles.d/homelab-motion.conf`, appliqué une fois par jour par systemd).
 
 Comment ça décide :
 
-- motion compare chaque image (2 par seconde) aux précédentes. Il faut que `MOTION_THRESHOLD_PCT` % des pixels changent pendant 3 images d'affilée, soit 1,5 s ;
+- motion compare chaque image (2 par seconde, son minimum) aux précédentes. Il faut que `MOTION_THRESHOLD_PCT` % des pixels changent pendant 3 images d'affilée, soit 1,5 s ;
 - si plus de 40 % de l'image change d'un coup (lumière allumée, nuage), c'est ignoré ;
-- un passage se termine après 30 s sans mouvement. Une seule photo est gardée par passage, celle où le plus de pixels ont changé, enregistrée à la fin du passage. Deux allers-retours en moins de 30 s donnent donc une seule photo ;
-- motion compare la **luminosité**, pas les couleurs : un objet de la même luminosité que le fond peut passer inaperçu. Il détecte ce qui bouge, il ne reconnaît pas une personne. Un écran allumé ou un rideau qui bouge peut déclencher une photo : monter `MOTION_THRESHOLD_PCT` dans ce cas.
+- chaque image où ça bouge est gardée : 2 photos par seconde de mouvement. Un mouvement se termine après 30 s sans rien qui bouge : deux allers-retours à moins de 30 s d'écart forment donc un seul mouvement ;
+- motion compare la **luminosité**, pas les couleurs : un objet de la même luminosité que le fond peut passer inaperçu. Il détecte ce qui bouge, il ne reconnaît pas une personne. Un écran allumé ou un rideau qui bouge peut déclencher des photos : monter `MOTION_THRESHOLD_PCT` dans ce cas.
 
-Voir les photos (rangées par jour) :
+Où tout se trouve, dans `/var/lib/homelab-motion` :
+
+| Chemin | Contenu |
+|---|---|
+| `events/AAAAMMJJ-HHMMSS/` | Un dossier par mouvement, nommé par son heure de début |
+| `events/…/HHMMSS-NN.jpg` | Les photos : heure de prise à la seconde, puis numéro dans la seconde |
+| `events.log` | Le journal : une ligne au début et une à la fin de chaque mouvement, avec le nombre de photos et la durée. Au-delà de 1 Mo, l'ancien devient `events.log.1` |
 
 ```bash
-sudo ls -R /var/lib/homelab-motion
+sudo cat /var/lib/homelab-motion/events.log
+# 2026-12-18 14:30:05  début   20261218-143005
+# 2026-12-18 14:31:12  fin     20261218-143005  134 photos, 1 min 07
 ```
 
-Elles ne sont lisibles qu'avec `sudo`. Pour en récupérer une journée sur une autre machine, depuis celle-ci :
+Pour récupérer les photos d'un mouvement sur une autre machine, depuis celle-ci :
 
 ```bash
-ssh -t UTILISATEUR@SERVEUR 'sudo tar -C /var/lib/homelab-motion -cf - AAAA-MM-JJ' | tar -xf -
+ssh -t UTILISATEUR@SERVEUR 'sudo tar -C /var/lib/homelab-motion/events -cf - AAAAMMJJ-HHMMSS' | tar -xf -
 ```
 
-Coût, mesuré en test avec motion 4.6 sur un flux 1280x720 : environ 2 % d'un cœur et 75 Mo de mémoire. Le service est de toute façon plafonné à un demi-cœur. Motion regarde le flux en permanence : ustreamer ne ralentit donc plus à 1 image par seconde, mais il transmet les images sans les recalculer. Une photo pèse environ 100 à 200 Ko.
+Depuis le téléphone, deux actions de la clé « actions », en lecture seule et non journalisées :
 
-Au démarrage, le journal affiche une fois `Error capturing first image` : motion n'a pas encore reçu d'image, et se connecte une seconde plus tard. Ce n'est pas un problème.
+| Action | Réponse |
+|---|---|
+| `motion-events [N]` | Les N derniers mouvements (1 à 200, 50 par défaut) : début, fin (heure de la dernière photo), nombre de photos et leurs noms. Au-delà de 400 photos, une partie seulement est listée, répartie sur toute la durée, la dernière toujours comprise |
+| `motion-picture ID PHOTO` | Une photo, en JPEG encodé en base64 (3 Mo au plus). Exemple : `motion-picture 20261218-143005 143007-01` |
+
+Les dossiers sont écrits par motion : chaque nom est vérifié avant usage, et un lien symbolique est refusé, même s'il est posé entre la vérification et la lecture (lecture avec `dd iflag=nofollow`).
+
+Coût, mesuré en test avec motion 4.6 sur un flux 1280x720 : environ 2 % d'un cœur et 75 Mo de mémoire. Le service est de toute façon plafonné à un demi-cœur. Motion regarde le flux en permanence : ustreamer ne ralentit donc plus à 1 image par seconde, mais il transmet les images sans les recalculer. Une photo pèse environ 20 à 150 Ko selon ce qu'elle montre, soit de 2,5 à 18 Mo par minute de mouvement. Un rideau qui bouge toute une journée peut remplir plusieurs Go : c'est le cas où monter `MOTION_THRESHOLD_PCT`.
+
+Au démarrage, le journal du service affiche une fois `Error capturing first image` : motion n'a pas encore reçu d'image, et se connecte une seconde plus tard. Ce n'est pas un problème.
+
+Mise à jour depuis la version 0.9.0 (compte temporaire, photos rangées par jour) : `install.sh` reprend le dossier de photos tel quel. Les anciennes photos ne s'affichent pas dans l'application, et s'effacent à leur date.
 
 ## Surveillances
 

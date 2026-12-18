@@ -36,6 +36,8 @@ LOGDIR=/var/log/homelab
 UNITDIR=/etc/systemd/system
 MOTION_CONF=/etc/homelab/motion.conf
 MOTION_TMPFILES=/etc/tmpfiles.d/homelab-motion.conf
+MOTION_DIR=/var/lib/homelab-motion
+MOTION_USER=homelab-motion
 
 say() { printf '%s\n' "$*"; }
 ok()  { printf '✓ %s\n' "$*"; }
@@ -123,17 +125,42 @@ install_webcam() {
 }
 
 # Détection de mouvement (MOTION_DETECT="yes") : motion lit le flux local de
-# la webcam (127.0.0.1:WEBCAM_PORT/stream) sans ouvrir la caméra, et garde une
-# photo par événement pendant MOTION_KEEP_DAYS jours. Vide ou « no » : retirée
+# la webcam (127.0.0.1:WEBCAM_PORT/stream) sans ouvrir la caméra, et garde 2
+# photos par seconde de mouvement pendant MOTION_KEEP_DAYS jours. Vide ou « no » : retirée
 # (les photos déjà prises restent, jusqu'à leur date d'effacement).
 remove_motion() {
   if [ -e "$UNITDIR/homelab-motion.service" ] || [ -e "$MOTION_CONF" ] || [ -e "$MOTION_TMPFILES" ]; then
     systemctl disable --now homelab-motion.service 2>/dev/null || true
-    rm -f "$UNITDIR/homelab-motion.service" "$MOTION_CONF"
+    rm -f "$UNITDIR/homelab-motion.service" "$MOTION_CONF" "$LIBDIR/homelab-motion-event"
     systemctl daemon-reload
     # La règle d'effacement reste tant que des photos existent.
-    [ -n "$(ls -A /var/lib/private/homelab-motion 2>/dev/null)" ] || rm -f "$MOTION_TMPFILES"
+    [ -n "$(ls -A "$MOTION_DIR" 2>/dev/null)" ] || rm -f "$MOTION_TMPFILES"
     ok "détection de mouvement retirée"
+  fi
+}
+
+# Compte du service : ses photos sont lisibles par le groupe homelab-motion,
+# dont le compte homelab fait partie (actions motion-events et motion-picture).
+motion_account() {
+  if ! getent group "$MOTION_USER" >/dev/null; then
+    groupadd --system "$MOTION_USER"
+  fi
+  if ! id "$MOTION_USER" >/dev/null 2>&1; then
+    useradd --system --gid "$MOTION_USER" --no-create-home --home-dir /nonexistent \
+      --shell /usr/sbin/nologin "$MOTION_USER"
+  fi
+  id -nG "$HL_USER" | tr ' ' '\n' | grep -qx "$MOTION_USER" || usermod -aG "$MOTION_USER" "$HL_USER"
+  # Version 0.9.0 : compte temporaire, photos dans /var/lib/private. On reprend
+  # le dossier tel quel (les anciennes photos s'effaceront à leur date).
+  if [ -L "$MOTION_DIR" ] && [ -d "/var/lib/private/homelab-motion" ]; then
+    systemctl stop homelab-motion.service 2>/dev/null || true
+    rm "$MOTION_DIR"
+    mv /var/lib/private/homelab-motion "$MOTION_DIR"
+    ok "photos reprises de /var/lib/private/homelab-motion"
+  fi
+  if [ -d "$MOTION_DIR" ]; then
+    chown -R "$MOTION_USER:$MOTION_USER" "$MOTION_DIR"
+    chmod 750 "$MOTION_DIR"
   fi
 }
 
@@ -153,18 +180,19 @@ install_motion() {
     systemctl disable --now motion.service 2>/dev/null || true
     ok "service « motion » du paquet Debian désactivé (il ouvrirait la caméra lui-même)"
   fi
+  motion_account
+  install -m 755 "$HERE/homelab-motion-event" "$LIBDIR/homelab-motion-event"
   # Valeurs vérifiées par check_conf : chiffres seulement.
   w=${res%x*}
   h=${res#*x}
   tmp=$(mktemp)
-  sed -e "s|@PORT@|$WEBCAM_PORT|" -e "s|@WIDTH@|$w|" -e "s|@HEIGHT@|$h|"       -e "s|@THRESHOLD@|$(( w * h * pct / 100 ))|" "$HERE/homelab-motion.conf" > "$tmp"
+  sed -e "s|@PORT@|$WEBCAM_PORT|" -e "s|@WIDTH@|$w|" -e "s|@HEIGHT@|$h|" \
+      -e "s|@THRESHOLD@|$(( w * h * pct / 100 ))|" "$HERE/homelab-motion.conf" > "$tmp"
   install -m 644 "$tmp" "$MOTION_CONF"
   # Effacement automatique par systemd-tmpfiles-clean.timer (une fois par jour),
   # selon la date d'écriture : regarder une photo ne prolonge pas sa vie.
-  printf '# Photos de la détection de mouvement du homelab (server/install.sh).
-e /var/lib/private/homelab-motion - - - m:%sd
-' \
-    "$days" > "$tmp"
+  printf '# Photos de la détection de mouvement du homelab (server/install.sh).\ne %s - - - m:%sd\n' \
+    "$MOTION_DIR" "$days" > "$tmp"
   install -m 644 "$tmp" "$MOTION_TMPFILES"
   rm -f "$tmp"
   install -m 644 "$HERE/homelab-motion.service" "$UNITDIR/homelab-motion.service"
@@ -175,7 +203,7 @@ e /var/lib/private/homelab-motion - - - m:%sd
   sleep 2
   state=$(systemctl is-active homelab-motion.service 2>/dev/null || true)
   if [ "$state" = "active" ]; then
-    ok "détection de mouvement : flux 127.0.0.1:$WEBCAM_PORT, seuil $pct % de l'image, photos gardées $days jours (sudo ls /var/lib/homelab-motion)"
+    ok "détection de mouvement : flux 127.0.0.1:$WEBCAM_PORT, seuil $pct % de l'image, photos gardées $days jours (journal : sudo cat $MOTION_DIR/events.log)"
   else
     say "  ! la détection de mouvement ne démarre pas ($state) : journalctl -u homelab-motion -n 20"
   fi
@@ -582,7 +610,7 @@ do_uninstall() {
     reload_ssh || true
   fi
   ok "scripts, minuteurs, surveillances, serveur vidéo, détection de mouvement, règle sudo et réglage SSH retirés"
-  say "Conservés : $CONF, $LOGDIR, le compte $HL_USER et ses clés, les photos de /var/lib/private/homelab-motion."
+  say "Conservés : $CONF, $LOGDIR, le compte $HL_USER et ses clés, les photos de $MOTION_DIR et le compte $MOTION_USER."
   say "Pour tout effacer : sudo userdel -r $HL_USER; sudo groupdel $HL_USER; sudo rm -rf $LOGDIR /etc/homelab"
 }
 

@@ -242,4 +242,62 @@ void main() {
       expect(s.tower.detail!.wifi, isNull);
     });
   });
+
+  group('détection de mouvement', () {
+    const events = '{"ok":true,"time":"2026-01-01T14:31:30+01:00","enabled":true,"events":['
+        '{"id":"20260101-143005","start":"2026-01-01T14:30:05+01:00","end":"2026-01-01T14:31:12+01:00",'
+        '"count":900,"pictures":["143005-00","143005-01","../etc","143112-01"]},'
+        '{"id":"20260101-090000","start":"2026-01-01T09:00:00+01:00","end":"2026-01-01T09:00:20+01:00",'
+        '"count":2,"pictures":["090000-00","090020-00"]},'
+        '{"id":"pas-un-id","start":"2026-01-01T08:00:00+01:00","end":"2026-01-01T08:00:01+01:00",'
+        '"count":1,"pictures":["080000-00"]},'
+        '{"id":"20260101-070000","start":"2026-01-01T07:00:00+01:00","end":"2026-01-01T07:00:01+01:00",'
+        '"count":0,"pictures":[]}]}';
+
+    test('commandes', () {
+      expect(Cmd.motionEvents(50), 'motion-events 50');
+      expect(() => Cmd.motionEvents(0), throwsRangeError);
+      expect(() => Cmd.motionEvents(201), throwsRangeError);
+      expect(Cmd.motionPicture('20260101-143005', '143005-01'), 'motion-picture 20260101-143005 143005-01');
+      expect(() => Cmd.motionPicture('20260101-143005', '../x'), throwsArgumentError);
+      expect(() => Cmd.motionPicture('2026', '143005-01'), throwsArgumentError);
+      expect(() => Cmd.motionPicture('20260101-143005; rm', '143005-01'), throwsArgumentError);
+    });
+
+    test('liste : entrées invalides ignorées, noms de photos vérifiés', () {
+      final m = MotionEvents.fromReply(Reply.parse(events));
+      expect(m.enabled, isTrue);
+      expect(m.events.map((e) => e.id), ['20260101-143005', '20260101-090000']);
+      final e = m.events.first;
+      expect(e.pictures, ['143005-00', '143005-01', '143112-01']);
+      expect(e.count, 900);
+      expect(e.length, const Duration(minutes: 1, seconds: 7));
+      expect(MotionEvent.pictureClock('143112-01'), '14:31:12');
+    });
+
+    test('mouvement en cours : dernière photo de moins de 35 s', () {
+      final m = MotionEvents.fromReply(Reply.parse(events));
+      expect(m.ongoing(m.events[0]), isTrue); // 18 s avant l'heure du serveur
+      expect(m.ongoing(m.events[1]), isFalse);
+      final off = MotionEvents.fromReply(Reply.parse(events.replaceFirst('"enabled":true', '"enabled":false')));
+      expect(off.ongoing(off.events[0]), isFalse);
+    });
+
+    test('photo : JPEG décodé, autre chose refusé', () {
+      final jpeg = motionJpegFrom(Reply.parse('{"ok":true,"jpeg":"/9j/4AAQSkZJRg=="}'));
+      expect(jpeg.sublist(0, 2), [0xFF, 0xD8]);
+      expect(() => motionJpegFrom(Reply.parse('{"ok":true,"jpeg":"aGVsbG8gd29ybGQ="}')), throwsFormatException);
+      expect(() => motionJpegFrom(Reply.parse('{"ok":true}')), throwsFormatException);
+    });
+
+    test('status : détection signalée avec la webcam', () {
+      final on = Status.fromReply(Reply.parse(
+          statusTowerOff.replaceFirst(RegExp(r'\}$'), ',"webcam":{"port":8080,"motion":true}}')));
+      expect(on.webcamPort, 8080);
+      expect(on.motion, isTrue);
+      final old = Status.fromReply(Reply.parse(
+          statusTowerOff.replaceFirst(RegExp(r'\}$'), ',"webcam":{"port":8080}}')));
+      expect(old.motion, isFalse);
+    });
+  });
 }

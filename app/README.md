@@ -11,6 +11,7 @@ Elle ne parle qu'au serveur, en SSH, avec sa propre clé ; le serveur relaie ver
 - **Comment la tour a été allumée** (par le serveur : 4 h ; à la main : 8 h) et **prochain allumage programmé**.
 - **Santé** : services suivis, disques (SMART : verdict, température, usure, secteurs abîmés), sécurité sur 24 h (connexions SSH, tentatives refusées, blocages du pare-feu), pour le serveur et la tour. Bouton **Redémarrer** à côté des services autorisés dans la configuration de chaque machine (`SERVER_RESTARTABLE`, `TOWER_RESTARTABLE`), avec confirmation.
 - **Webcam** : flux vidéo du serveur, à travers un tunnel SSH vers son seul port local.
+- **Mouvements** : sous la vidéo, la liste des mouvements détectés par le serveur (début et fin à la seconde, nombre de photos), et leurs photos une à une.
 - **Terminal** vers le serveur, et vers la tour en passant par le serveur, avec une clé séparée.
 - **Journal** des actions du serveur (réveils, extinctions, commandes refusées…).
 - L'état est relu toutes les 30 s quand l'application est ouverte, et toutes les 5 s pendant 2 min après un allumage. Rien ne tourne en arrière-plan.
@@ -113,6 +114,8 @@ Une barre de touches ajoute ce qui manque au clavier du téléphone : Échap, Ta
 
 Côté serveur, brancher la webcam, renseigner `WEBCAM_DEVICE` et `WEBCAM_PORT` dans `/etc/homelab/homelab.conf`, puis relancer `server/install.sh` : il installe et lance le serveur vidéo (voir [`server/README.md`](../server/README.md#webcam)). Le bouton **Webcam** du tableau de bord s'active alors. L'image passe par un tunnel SSH : aucun port vidéo n'est ouvert sur le réseau.
 
+Si la détection de mouvement est active sur le serveur (`MOTION_DETECT="yes"`, voir [`server/README.md`](../server/README.md#détection-de-mouvement)), la vidéo occupe le haut de l'écran et la liste des mouvements s'affiche dessous. Elle se rafraîchit toutes les 20 secondes, ou en tirant vers le bas ; un point rouge marque un mouvement peut-être encore en cours. Toucher un mouvement ouvre ses photos : glisser ou utiliser le curseur pour passer de l'une à l'autre, deux doigts pour zoomer. Chaque photo est chargée à l'affichage, par la clé « actions ».
+
 ## En cas de problème
 
 | Message | Cause probable |
@@ -142,5 +145,5 @@ Côté serveur, brancher la webcam, renseigner `WEBCAM_DEVICE` et `WEBCAM_PORT` 
 | `lib/src/api.dart` | Commandes envoyées et lecture des réponses JSON |
 | `lib/src/store.dart` | Stockage chiffré |
 | `lib/src/lock.dart` | Verrou (empreinte ou code) |
-| `lib/src/*_screen.dart` | Écrans : configuration, tableau de bord, santé, webcam, terminal, journal, réglages |
+| `lib/src/*_screen.dart` | Écrans : configuration, tableau de bord, santé, webcam et mouvements, terminal, journal, réglages |
 | `test/` | Tests : format de la clé (vecteur de la RFC 8032), lecture des réponses, flux vidéo, mise en forme |
