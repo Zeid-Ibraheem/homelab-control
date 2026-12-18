@@ -165,7 +165,7 @@ motion_account() {
 }
 
 install_motion() {
-  local tmp state w h pct=${MOTION_THRESHOLD_PCT:-2} days=${MOTION_KEEP_DAYS:-7} res=${WEBCAM_RESOLUTION:-1280x720}
+  local tmp state w h pct=${MOTION_THRESHOLD_PCT:-1} days=${MOTION_KEEP_DAYS:-7} res=${WEBCAM_RESOLUTION:-1280x720}
   if [ "${MOTION_DETECT:-}" != "yes" ]; then
     remove_motion
     return 0
@@ -365,7 +365,7 @@ check_conf() {
         || { say "  ✗ MOTION_DETECT=\"yes\" : il faut aussi WEBCAM_PORT (le flux de la webcam), entre 1024 et 65535"; bad=1; }
       hl_valid_resolution "${WEBCAM_RESOLUTION:-1280x720}" \
         || { say "  ✗ WEBCAM_RESOLUTION : largeur x hauteur, par exemple 1280x720"; bad=1; }
-      hl_in_range "${MOTION_THRESHOLD_PCT:-2}" 1 50 \
+      hl_in_range "${MOTION_THRESHOLD_PCT:-1}" 1 50 \
         || { say "  ✗ MOTION_THRESHOLD_PCT doit être un nombre entre 1 et 50 (% de l'image)"; bad=1; }
       hl_in_range "${MOTION_KEEP_DAYS:-7}" 1 365 \
         || { say "  ✗ MOTION_KEEP_DAYS doit être un nombre de jours entre 1 et 365"; bad=1; } ;;

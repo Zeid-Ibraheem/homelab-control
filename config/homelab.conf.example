@@ -49,7 +49,7 @@ WEBCAM_FPS=5                       # images par seconde ; en 1280x720, compter e
 # motion lit le flux local de la webcam (il faut WEBCAM_PORT) et enregistre une
 # photo par passage. Voir server/README.md, « Détection de mouvement ».
 MOTION_DETECT=""                   # "yes" : détection active. Vide ou "no" : rien
-MOTION_THRESHOLD_PCT=2             # part de l'image qui doit changer, en % (1 à 50) :
+MOTION_THRESHOLD_PCT=1             # part de l'image qui doit changer, en % (1 à 50) :
                                    # plus bas = plus sensible, plus de fausses alertes
 MOTION_KEEP_DAYS=7                 # photos effacées après ce nombre de jours (1 à 365)
 

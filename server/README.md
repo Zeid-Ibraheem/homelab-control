@@ -204,7 +204,7 @@ Dans `/etc/homelab/homelab.conf` :
 
 ```bash
 MOTION_DETECT="yes"
-MOTION_THRESHOLD_PCT=2     # part de l'image qui doit changer, en %
+MOTION_THRESHOLD_PCT=1     # part de l'image qui doit changer, en %
 MOTION_KEEP_DAYS=7         # photos effacées après ce nombre de jours
 ```
 
@@ -222,6 +222,7 @@ Comment ça décide :
 - motion compare chaque image (2 par seconde, son minimum) aux précédentes. Il faut que `MOTION_THRESHOLD_PCT` % des pixels changent pendant 3 images d'affilée, soit 1,5 s ;
 - si plus de 40 % de l'image change d'un coup (lumière allumée, nuage), c'est ignoré ;
 - chaque image où ça bouge est gardée : 2 photos par seconde de mouvement. Un mouvement se termine après 30 s sans rien qui bouge : deux allers-retours à moins de 30 s d'écart forment donc un seul mouvement ;
+- 1 % par défaut, d'après une mesure sur une vraie webcam 1280x720 : une personne qui passe devant une porte à environ 3 m change, après le filtre anti-bruit de motion, de 13 000 à 18 000 pixels, soit 1,4 à 1,9 % de l'image. À 2 %, elle passait inaperçue. Pour mesurer avec ta caméra : lancer motion avec `setup_mode on` et `log_level 7`, et lire les lignes `Raw changes` (le deuxième nombre est celui comparé au seuil) ;
 - motion compare la **luminosité**, pas les couleurs : un objet de la même luminosité que le fond peut passer inaperçu. Il détecte ce qui bouge, il ne reconnaît pas une personne. Un écran allumé ou un rideau qui bouge peut déclencher des photos : monter `MOTION_THRESHOLD_PCT` dans ce cas.
 
 Où tout se trouve, dans `/var/lib/homelab-motion` :
