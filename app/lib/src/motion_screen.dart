@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'api.dart';
@@ -12,9 +13,14 @@ import 'ssh_link.dart';
 
 /// Liste des derniers mouvements, rafraîchie toute seule.
 class MotionEventList extends StatefulWidget {
-  const MotionEventList({super.key, required this.link});
+  const MotionEventList({super.key, required this.link, this.open});
 
   final SshLink link;
+
+  /// Ouvre l'écran d'un mouvement. L'écran de la webcam s'en sert pour mettre
+  /// la vidéo en pause pendant qu'on regarde les photos ; sans lui, l'écran
+  /// est simplement ouvert par-dessus.
+  final Future<void> Function(Widget screen)? open;
 
   @override
   State<MotionEventList> createState() => _MotionEventListState();
@@ -113,9 +119,13 @@ class _MotionEventListState extends State<MotionEventList> {
         ongoing ? 'En cours · $photos' : '${duration(e.length.inSeconds)} · $photos',
       ),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => MotionEventScreen(link: widget.link, event: e)),
-      ),
+      onTap: () {
+        final screen = MotionEventScreen(link: widget.link, event: e);
+        final open = widget.open;
+        unawaited(open != null
+            ? open(screen)
+            : Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen)));
+      },
     );
   }
 }
@@ -132,12 +142,18 @@ class MotionEventScreen extends StatefulWidget {
 }
 
 class _MotionEventScreenState extends State<MotionEventScreen> {
-  /// Photos gardées en mémoire (environ 100 à 200 Ko chacune).
+  /// Photos gardées en mémoire (environ 50 à 150 Ko chacune).
   static const _cacheSize = 40;
+
+  /// Attente maximale d'une photo, connexion comprise.
+  static const _pictureTimeout = Duration(seconds: 45);
 
   late final PageController _pages = PageController();
   final _cache = <String, Uint8List>{};
   final _pending = <String, Future<Uint8List>>{};
+
+  /// Octets déjà reçus pour chaque photo en cours de chargement.
+  final _received = <String, ValueNotifier<int>>{};
   int _index = 0;
 
   List<String> get _pictures => widget.event.pictures;
@@ -145,8 +161,13 @@ class _MotionEventScreenState extends State<MotionEventScreen> {
   @override
   void dispose() {
     _pages.dispose();
+    for (final n in _received.values) {
+      n.dispose();
+    }
     super.dispose();
   }
+
+  ValueNotifier<int> _progress(String name) => _received[name] ??= ValueNotifier<int>(0);
 
   /// Charge une photo (une connexion SSH), une seule fois même si elle est
   /// demandée plusieurs fois en même temps.
@@ -157,7 +178,21 @@ class _MotionEventScreenState extends State<MotionEventScreen> {
   }
 
   Future<Uint8List> _fetch(String name) async {
-    final reply = Reply.parse(await widget.link.run(Cmd.motionPicture(widget.event.id, name)));
+    final progress = _progress(name)..value = 0;
+    final Reply reply;
+    try {
+      final text = await widget.link
+          .run(
+            Cmd.motionPicture(widget.event.id, name),
+            onBytes: (n) {
+              if (mounted) progress.value = n;
+            },
+          )
+          .timeout(_pictureTimeout);
+      reply = Reply.parse(text);
+    } on TimeoutException {
+      throw const LinkError('La photo met trop de temps à arriver.');
+    }
     if (!reply.ok) throw LinkError(capitalize(reply.message));
     final jpeg = motionJpegFrom(reply);
     _cache[name] = jpeg;
@@ -187,7 +222,11 @@ class _MotionEventScreenState extends State<MotionEventScreen> {
               controller: _pages,
               itemCount: n,
               onPageChanged: _onPage,
-              itemBuilder: (context, i) => _PictureView(load: () => _picture(_pictures[i])),
+              itemBuilder: (context, i) => _PictureView(
+                key: ValueKey(_pictures[i]),
+                load: () => _picture(_pictures[i]),
+                received: _progress(_pictures[i]),
+              ),
             ),
           ),
           SafeArea(
@@ -220,43 +259,103 @@ class _MotionEventScreenState extends State<MotionEventScreen> {
 }
 
 /// Une photo : chargée à l'affichage, agrandissable avec deux doigts.
+/// Pendant le chargement : l'étape en cours et le temps écoulé.
 class _PictureView extends StatefulWidget {
-  const _PictureView({required this.load});
+  const _PictureView({super.key, required this.load, required this.received});
 
   final Future<Uint8List> Function() load;
+  final ValueListenable<int> received;
 
   @override
   State<_PictureView> createState() => _PictureViewState();
 }
 
 class _PictureViewState extends State<_PictureView> {
-  late Future<Uint8List> _future = widget.load();
+  late Future<Uint8List> _future;
+  final _watch = Stopwatch();
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  void _start() {
+    _watch
+      ..reset()
+      ..start();
+    _tick?.cancel();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+    _future = widget.load().whenComplete(() {
+      _watch.stop();
+      _tick?.cancel();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    const white = TextStyle(color: Colors.white);
     return FutureBuilder<Uint8List>(
       future: _future,
       builder: (context, snap) {
         if (snap.hasError) {
           return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(errorText(snap.error!), style: white, textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () => setState(_start),
+                    child: const Text('Réessayer'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        final jpeg = snap.data;
+        if (jpeg == null) {
+          return Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(errorText(snap.error!), style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: () => setState(() => _future = widget.load()),
-                  child: const Text('Réessayer'),
+                const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                ValueListenableBuilder<int>(
+                  valueListenable: widget.received,
+                  builder: (context, n, _) => Text(
+                    '${n == 0 ? 'Connexion au serveur…' : 'Réception : ${(n / 1024).round()} Ko'}'
+                    ' · ${_watch.elapsed.inSeconds} s',
+                    style: white,
+                  ),
                 ),
               ],
             ),
           );
         }
-        final jpeg = snap.data;
-        if (jpeg == null) return const Center(child: CircularProgressIndicator());
         return InteractiveViewer(
           maxScale: 5,
-          child: Center(child: Image.memory(jpeg, fit: BoxFit.contain, gaplessPlayback: true)),
+          child: Center(
+            child: Image.memory(
+              jpeg,
+              fit: BoxFit.contain,
+              gaplessPlayback: true,
+              errorBuilder: (context, error, stack) =>
+                  const Text('Photo reçue, mais impossible à afficher.', style: white),
+            ),
+          ),
         );
       },
     );

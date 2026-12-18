@@ -241,10 +241,19 @@ class SshLink {
 
   /// Envoie une commande et renvoie la réponse du serveur (texte). [timeout] :
   /// attente maximale de la réponse (plus longue pour un redémarrage de service).
-  Future<String> run(String command, {Duration timeout = _commandTimeout}) async {
+  /// [onBytes] : appelé à chaque morceau reçu, avec le total reçu jusque-là
+  /// (pour afficher l'avancement d'une grosse réponse, comme une photo).
+  Future<String> run(
+    String command, {
+    Duration timeout = _commandTimeout,
+    void Function(int received)? onBytes,
+  }) async {
     final client = await _client();
     try {
-      final out = await client.run(command, stderr: false).timeout(timeout);
+      final out = await (onBytes == null
+              ? client.run(command, stderr: false)
+              : _collect(client, command, onBytes))
+          .timeout(timeout);
       return utf8.decode(out, allowMalformed: true);
     } on TimeoutException {
       throw const LinkError('Le serveur met trop de temps à répondre.');
@@ -253,6 +262,18 @@ class SshLink {
     } finally {
       client.close().ignore();
     }
+  }
+
+  static Future<Uint8List> _collect(SSHClient client, String command, void Function(int) onBytes) async {
+    final session = await client.execute(command);
+    final out = BytesBuilder(copy: false);
+    final stderrDone = session.stderr.drain<void>();
+    await for (final chunk in session.stdout) {
+      out.add(chunk);
+      onBytes(out.length);
+    }
+    await stderrDone;
+    return out.takeBytes();
   }
 
   /// Tunnel vers un port local du serveur (la webcam), seul tunnel autorisé

@@ -146,9 +146,17 @@ class _WebcamScreenState extends State<WebcamScreen> {
             child: ColoredBox(color: Colors.black, child: _video()),
           ),
         ),
-        Expanded(child: MotionEventList(link: widget.link)),
+        Expanded(child: MotionEventList(link: widget.link, open: _openMotion)),
       ],
     );
+  }
+
+  /// Photos d'un mouvement : la vidéo est coupée pendant ce temps (moins de
+  /// données et de calcul sur le téléphone), puis relancée au retour.
+  Future<void> _openMotion(Widget screen) async {
+    _stop();
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    if (mounted) unawaited(_start());
   }
 
   Widget _video() {
