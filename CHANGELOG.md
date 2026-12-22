@@ -5,6 +5,8 @@ Les changements de l'application, version par version. Format : [Keep a Changelo
 
 ## [Non publié]
 
+## [0.11.0] - 2026-12-22
+
 ### Ajouté
 - Installation et mises à jour par Obtainium : chaque version est construite et signée par GitHub.
 - La version de l'application est affichée en bas des réglages.
