@@ -28,11 +28,13 @@ class WebcamScreen extends StatefulWidget {
   State<WebcamScreen> createState() => _WebcamScreenState();
 }
 
-class _WebcamScreenState extends State<WebcamScreen> {
+class _WebcamScreenState extends State<WebcamScreen> with WidgetsBindingObserver {
   WebcamFeed? _feed;
   StreamSubscription<Uint8List>? _sub;
   ui.Image? _image;
   String? _error;
+  bool _background = false; // application en arrière-plan
+  bool _photos = false; // photos d'un mouvement affichées par-dessus
 
   // Images affichées pendant la dernière seconde complète.
   int _fps = 0;
@@ -42,6 +44,7 @@ class _WebcamScreenState extends State<WebcamScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _fpsTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {
@@ -54,10 +57,24 @@ class _WebcamScreenState extends State<WebcamScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _fpsTimer?.cancel();
     _stop();
     _image?.dispose();
     super.dispose();
+  }
+
+  /// Vidéo coupée en arrière-plan, puis relancée au retour : la connexion n'y
+  /// survit pas toujours, et l'image resterait figée sans message.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _background = true;
+      _stop();
+    } else if (state == AppLifecycleState.resumed && _background) {
+      _background = false;
+      if (!_photos) unawaited(_start());
+    }
   }
 
   Future<void> _start() async {
@@ -65,7 +82,7 @@ class _WebcamScreenState extends State<WebcamScreen> {
     setState(() => _error = null);
     try {
       final feed = await WebcamFeed.start(widget.link, widget.port);
-      if (!mounted) {
+      if (!mounted || _background || _photos) {
         feed.close();
         return;
       }
@@ -154,8 +171,10 @@ class _WebcamScreenState extends State<WebcamScreen> {
   /// Photos d'un mouvement : la vidéo est coupée pendant ce temps (moins de
   /// données et de calcul sur le téléphone), puis relancée au retour.
   Future<void> _openMotion(Widget screen) async {
+    _photos = true;
     _stop();
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    _photos = false;
     if (mounted) unawaited(_start());
   }
 
