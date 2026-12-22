@@ -69,7 +69,7 @@ Chaque phase a un critère de fin vérifiable.
 | **0** ✅ | Squelette du dépôt, verrous de publication | Un commit contenant une donnée de la liste noire, une adresse MAC ou une clé est bloqué |
 | **1** ✅ | Script `homelab` sur le serveur : compte dédié, actions `status`, `wake`, `log`, état en JSON, journal (voir [`server/README.md`](../server/README.md)) | Depuis un terminal du téléphone : allumer la tour, lire l'état, consulter le journal |
 | **2** ✅ | Script `tour`, extinction automatique (repoussée tant que la tour est utilisée), relais du serveur vers la tour (câble, puis VPN en secours), allumage programmé, `sudoers` limité (voir [`tower/README.md`](../tower/README.md)) | La tour s'éteint seule à l'échéance, même si le serveur et le téléphone sont hors ligne |
-| **3** 🚧 | Application minimale : verrou (empreinte ou code), clé SSH créée sur le téléphone, vérification de la clé du serveur, tableau de bord, boutons principaux, journal (voir [`app/README.md`](../app/README.md)) | Allumer, éteindre et prolonger depuis l'application |
+| **3** 🚧 | Application minimale : clé SSH créée sur le téléphone, vérification de la clé du serveur, tableau de bord, boutons principaux, journal (voir [`app/README.md`](../app/README.md)) | Allumer, éteindre et prolonger depuis l'application |
 | **4** 🚧 | Surveillance complète : disques (SMART), services avec redémarrage des services autorisés, sécurité, signal Wi-Fi ; durée de l'extinction selon l'allumage, prolongation au choix | Tous les indicateurs visibles dans l'application |
 | **5** 🚧 | Terminal intégré, vers le serveur et vers la tour (en passant par le serveur), avec une clé séparée | Session interactive vers chaque machine depuis l'application |
 | **6** 🚧 | Webcam par tunnel SSH (serveur vidéo installé et durci par `install.sh`), affichage des allumages programmés | Flux visible, serveur vidéo en écoute locale uniquement |
@@ -114,7 +114,7 @@ Codes de sortie : 0 = ok, 1 = échec, 2 = commande refusée.
 | Application | Flutter | Une seule base de code, interface native |
 | SSH et transfert de fichiers | dartssh2 | Client SSH en Dart pur, avec SFTP |
 | Terminal | xterm.dart | Émulateur de terminal complet, prévu pour dartssh2 |
-| Verrou de l'application | local_auth, flutter_secure_storage | Empreinte digitale ; stockage chiffré en AES-GCM, clé protégée par le Keystore d'Android |
+| Stockage de l'application | flutter_secure_storage | Stockage chiffré en AES-GCM, clé protégée par le Keystore d'Android |
 | Côté machines | Bash, systemd, sudoers, `authorized_keys` | Rien à installer, rien de nouveau qui tourne en permanence |
 | Webcam (si elle est configurée) | ustreamer, paquet Debian | Serveur vidéo léger : transmet tel quel le flux déjà compressé par la caméra, ralentit quand personne ne regarde |
 | Détection de mouvement (si elle est activée) | motion, paquet Debian | Lit le flux local d'ustreamer sans prendre la caméra ; une photo par passage, effacée après quelques jours |

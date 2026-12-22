@@ -1,11 +1,9 @@
-// Écran du terminal : empreinte (ou code) à chaque ouverture, puis session SSH
-// vers le serveur ou vers la tour.
+// Écran du terminal : session SSH vers le serveur ou vers la tour.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 
-import 'lock.dart';
 import 'remote_shell.dart';
 import 'ssh_link.dart';
 import 'store.dart';
@@ -55,13 +53,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _open() async {
-    // Accès complet : on redemande l'empreinte à chaque ouverture.
-    final refused = await AppLock.unlock();
-    if (!mounted) return;
-    if (refused != null) {
-      _terminal.write('$refused\r\n');
-      return;
-    }
     _terminal.write('Connexion…\r\n');
     try {
       final shell = await RemoteShell.open(

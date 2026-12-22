@@ -51,7 +51,7 @@ flowchart LR
 Tout passe par un réseau que je ne contrôle pas, donc j'ai été strict :
 
 - **Un seul moyen d'entrer : SSH.** Pas d'API web, pas de base de données, aucun port ouvert en plus.
-- **Moindre privilège.** La clé de l'appli ne peut lancer qu'une liste fermée de commandes. Le terminal a sa propre clé, et l'empreinte du téléphone est redemandée à chaque ouverture.
+- **Moindre privilège.** La clé de l'appli ne peut lancer qu'une liste fermée de commandes. Le terminal a sa propre clé, séparée et révocable seule.
 - **La clé ne quitte jamais le téléphone.** Elle y est créée, puis stockée chiffrée et protégée par le Keystore d'Android.
 - **Code public, configuration privée.** Aucun secret ni identifiant dans le dépôt. Des hooks Git et une vérification sur GitHub bloquent tout envoi qui contiendrait une adresse MAC, une adresse du VPN ou un mot de ma liste noire.
 

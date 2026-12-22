@@ -23,10 +23,10 @@ Elle ne parle qu'au serveur, en SSH, avec sa propre clé ; le serveur relaie ver
 | Clé propre à l'application | Clé SSH Ed25519 créée **sur le téléphone**, à partir du générateur aléatoire cryptographique du système. La partie privée ne le quitte jamais : seule la partie publique est affichée, et les sauvegardes Android de l'application sont désactivées |
 | Stockage chiffré | La clé et les réglages sont chiffrés en AES-GCM, par une clé elle-même protégée par le Keystore d'Android, gardé par le matériel du téléphone : elle ne peut pas en être extraite |
 | Bibliothèque SSH à jour | dartssh2 4 : échange de clés strict (protection contre l'attaque Terrapin), refus d'une clé de machine qui change en cours de connexion, vérification des valeurs reçues pendant l'échange de clés |
-| Verrou | Empreinte ou code du téléphone au démarrage, puis après 1 minute en arrière-plan. Tant que l'application est verrouillée, rien n'est chargé en mémoire |
+| Verrou | L'application n'en a pas : c'est celui du téléphone qui protège. Téléphone déverrouillé, toute personne qui l'a en main a accès à tout, terminal compris : garder un code solide et un verrouillage automatique court |
 | Serveur vérifié | À la première connexion, tu compares l'empreinte de la clé du serveur avec celle qu'affiche `ssh-keygen` sur le serveur. Ensuite, toute connexion qui présente une autre clé est refusée : personne ne peut se faire passer pour le serveur |
 | Droits limités | Côté serveur, c'est une clé « actions » comme les autres : compte `homelab`, commande forcée, liste fermée d'actions, acceptée seulement depuis le VPN, et un seul tunnel possible, vers le port local de la webcam. L'application ne fabrique d'ailleurs que ces commandes |
-| Terminal | Clé séparée (`homelab-terminal`), avec un accès complet à ton compte : l'empreinte ou le code est redemandé à chaque ouverture. La clé de la tour est vérifiée à la première connexion, comme celle du serveur |
+| Terminal | Clé séparée (`homelab-terminal`), avec un accès complet à ton compte. À ne créer que si le terminal sert vraiment. La clé de la tour est vérifiée à la première connexion, comme celle du serveur |
 | Réseau | Aucune autre connexion : ni service tiers, ni statistiques, ni services Google |
 | Révocation | Retirer la ligne qui finit par `homelab-app` de `/var/lib/homelab/.ssh/authorized_keys` sur le serveur, et celle qui finit par `homelab-terminal` des `~/.ssh/authorized_keys` de ton compte |
 
@@ -78,7 +78,7 @@ Pour une mise à jour : `git pull`, `flutter build apk --release`, puis la même
 
 ## Première utilisation
 
-1. Ouvrir l'application et la déverrouiller (empreinte ou code du téléphone).
+1. Ouvrir l'application.
 2. **Créer la clé** : l'application affiche la commande qui l'autorise sur le serveur. La copier, puis la lancer sur le serveur (par exemple dans Termux, connecté en SSH avec ton compte habituel).
 3. Saisir l'adresse du serveur (son nom sur le VPN, ou son adresse en `100.x.y.z`), le port (22) et le compte (`homelab`).
 4. **Se connecter** : l'application affiche l'empreinte de la clé du serveur et la commande `ssh-keygen` à lancer sur le serveur pour l'afficher aussi. Si les deux sont identiques, appuyer sur **Identique**.
@@ -123,7 +123,6 @@ Si la détection de mouvement est active sur le serveur (`MOTION_DETECT="yes"`, 
 | Serveur « … » injoignable : le VPN est-il actif ? | VPN coupé, ou un autre VPN actif à sa place |
 | Clé refusée par le serveur | Commande `add-key` pas encore lancée sur le serveur, ou `ACTIONS_KEY_FROM` sans la plage IPv4 du VPN |
 | La clé du serveur a changé | Si le serveur a été réinstallé : Réglages, puis « Changer de serveur ». Sinon, **ne pas continuer** : quelqu'un essaie peut-être de se faire passer pour lui |
-| Déverrouillage impossible | Aucun verrouillage d'écran configuré sur le téléphone |
 | Webcam injoignable | Serveur vidéo arrêté (sur le serveur : `systemctl status homelab-webcam`), ou `install.sh` pas relancé après un changement de `WEBCAM_PORT` |
 | Webcam (non configurée) | `WEBCAM_PORT` vide sur le serveur |
 | Service non autorisé au redémarrage | Le service n'est pas dans `SERVER_RESTARTABLE` (ou `TOWER_RESTARTABLE` sur la tour), ou `install.sh` pas relancé après l'avoir ajouté |
@@ -135,7 +134,7 @@ Si la détection de mouvement est active sur le serveur (`MOTION_DETECT="yes"`, 
 
 | Fichier | Rôle |
 |---|---|
-| `lib/main.dart` | Démarrage, verrou, choix entre configuration et tableau de bord |
+| `lib/main.dart` | Démarrage, choix entre configuration et tableau de bord |
 | `lib/src/app_key.dart` | Création de la clé Ed25519 au format OpenSSH |
 | `lib/src/ssh_link.dart` | Connexions SSH, vérification des clés des machines, tunnel |
 | `lib/src/remote_shell.dart` | Session du terminal, vers le serveur ou vers la tour par le serveur |
@@ -144,6 +143,5 @@ Si la détection de mouvement est active sur le serveur (`MOTION_DETECT="yes"`, 
 | `lib/src/duration_sheet.dart` | Choix d'une durée au curseur |
 | `lib/src/api.dart` | Commandes envoyées et lecture des réponses JSON |
 | `lib/src/store.dart` | Stockage chiffré |
-| `lib/src/lock.dart` | Verrou (empreinte ou code) |
 | `lib/src/*_screen.dart` | Écrans : configuration, tableau de bord, santé, webcam et mouvements, terminal, journal, réglages |
 | `test/` | Tests : format de la clé (vecteur de la RFC 8032), lecture des réponses, flux vidéo, mise en forme |

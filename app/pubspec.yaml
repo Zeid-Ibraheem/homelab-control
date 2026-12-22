@@ -17,8 +17,6 @@ dependencies:
   pinenacl: ^0.6.0
   # Stockage chiffré d'Android : AES-GCM, clé protégée par le Keystore.
   flutter_secure_storage: ^11.2.0
-  # Verrou de l'application : empreinte digitale ou code du téléphone.
-  local_auth: ^3.0.2
   # Terminal (affichage et clavier), prévu pour dartssh2.
   xterm: ^4.0.0
 

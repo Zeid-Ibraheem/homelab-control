@@ -231,8 +231,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 24),
           Text(
-            "L'application ne parle qu'au serveur, en SSH, avec ses propres clés. Elle se "
-            'verrouille au démarrage et après une minute en arrière-plan.',
+            "L'application ne parle qu'au serveur, en SSH, avec ses propres clés.",
             style: theme.textTheme.bodySmall,
           ),
         ],

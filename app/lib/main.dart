@@ -5,70 +5,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'src/dashboard_screen.dart';
-import 'src/lock.dart';
 import 'src/setup_screen.dart';
 import 'src/store.dart';
 
 void main() => runApp(const HomelabApp());
 
-/// Délai en arrière-plan après lequel l'application se verrouille de nouveau.
-const relockAfter = Duration(seconds: 60);
-
-class HomelabApp extends StatefulWidget {
+class HomelabApp extends StatelessWidget {
   const HomelabApp({super.key});
-
-  @override
-  State<HomelabApp> createState() => _HomelabAppState();
-}
-
-class _HomelabAppState extends State<HomelabApp> with WidgetsBindingObserver {
-  bool _locked = true;
-  bool _unlocking = false;
-  String? _lockError;
-  DateTime? _pausedAt;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_unlock()));
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      _pausedAt = DateTime.now();
-    } else if (state == AppLifecycleState.resumed) {
-      final since = _pausedAt;
-      _pausedAt = null;
-      if (!_locked && since != null && DateTime.now().difference(since) > relockAfter) {
-        // Tout ce qui était affiché est retiré de l'écran et de la mémoire.
-        setState(() => _locked = true);
-        unawaited(_unlock());
-      }
-    }
-  }
-
-  Future<void> _unlock() async {
-    if (_unlocking) return;
-    setState(() {
-      _unlocking = true;
-      _lockError = null;
-    });
-    final error = await AppLock.unlock();
-    if (!mounted) return;
-    setState(() {
-      _unlocking = false;
-      _lockError = error;
-      _locked = error != null;
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -80,11 +23,6 @@ class _HomelabAppState extends State<HomelabApp> with WidgetsBindingObserver {
       title: 'Homelab',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorScheme: scheme, scaffoldBackgroundColor: Colors.black),
-      // Verrouillée : seul l'écran de verrouillage existe, les autres écrans
-      // ne sont pas construits.
-      builder: (context, child) => _locked
-          ? LockScreen(busy: _unlocking, error: _lockError, onUnlock: () => unawaited(_unlock()))
-          : child ?? const SizedBox.shrink(),
       home: const Root(),
     );
   }

@@ -1,7 +1,5 @@
 package dev.homelab.homelab_control
 
-import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.android.FlutterActivity
 
-// FlutterFragmentActivity, et non FlutterActivity : le déverrouillage par
-// empreinte (local_auth) en a besoin.
-class MainActivity : FlutterFragmentActivity()
+class MainActivity : FlutterActivity()
