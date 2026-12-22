@@ -5,6 +5,7 @@ version: 0.10.1+8
 
 environment:
   sdk: ^3.10.0
+  flutter: 3.47.5   # version exacte, lue aussi par GitHub : seul endroit où elle est écrite
 
 dependencies:
   flutter:

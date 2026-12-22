@@ -10,6 +10,7 @@ Ce dépôt applique le **principe de Kerckhoffs** : un système doit rester sûr
 |---|---|
 | Quelqu'un lit le code public | Le code ne contient ni secret ni identifiant : il ne donne aucun accès |
 | Une donnée part sur GitHub par erreur | Les quatre verrous décrits plus bas |
+| Fausse mise à jour de l'application | Android n'accepte que les APK signés avec la même clé que la version installée. Cette clé n'est que dans les secrets chiffrés de GitHub et chez moi ; la publication s'arrête si la signature n'est pas la bonne, et l'action tierce utilisée est fixée à un commit précis |
 | Écoute du réseau | Tout passe par SSH, chiffré, à l'intérieur d'un VPN. Aucun service en clair. L'application vérifie la clé du serveur à chaque connexion et refuse qu'elle change en cours de route ; sa bibliothèque SSH applique l'échange de clés strict (protection contre l'attaque Terrapin) |
 | Vol du téléphone | Verrou du téléphone (l'application n'en a pas en plus : un téléphone volé **déverrouillé** donne accès à tout, terminal compris, jusqu'à la révocation), clés créées sur le téléphone et gardées chiffrées (AES-GCM, clé protégée par le Keystore d'Android), sauvegardes désactivées, révocation des clés sur les machines |
 | Vol de la clé « actions » | Compte dédié sans droits, commande forcée par la clé **et** par SSH, liste fermée d'actions aux arguments vérifiés, clé acceptée seulement depuis le VPN. Détail : [`server/README.md`](../server/README.md) |

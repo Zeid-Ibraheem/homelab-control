@@ -1,6 +1,6 @@
 # Vérifie l'application à chaque modification : analyse du code et tests.
-# Aucun secret n'est utilisé, et rien n'est construit ni signé ici : l'APK se
-# construit sur ta propre machine (voir app/README.md).
+# Aucun secret n'est utilisé, et rien n'est construit ni signé ici : l'APK
+# publié est fait par release.yml.
 name: Application
 
 on:
@@ -23,14 +23,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # Flutter depuis son dépôt officiel, sans action tierce.
-      - name: Installer Flutter (canal stable)
-        working-directory: .
-        run: |
-          git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      # Version de Flutter lue dans app/pubspec.yaml, action fixée à un commit précis.
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version-file: app/pubspec.yaml
 
       - run: flutter --version
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - run: flutter analyze --no-fatal-infos
       - run: flutter test

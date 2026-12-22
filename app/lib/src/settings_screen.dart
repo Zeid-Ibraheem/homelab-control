@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_info.dart';
 import 'app_key.dart';
 import 'ssh_link.dart';
 import 'store.dart';
@@ -231,7 +232,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 24),
           Text(
-            "L'application ne parle qu'au serveur, en SSH, avec ses propres clés.",
+            "L'application ne parle qu'au serveur, en SSH, avec ses propres clés.\n"
+            'Version : $appVersion',
             style: theme.textTheme.bodySmall,
           ),
         ],

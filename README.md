@@ -61,6 +61,12 @@ Tout passe par un réseau que je ne contrôle pas, donc j'ai été strict :
 - **Le réseau partagé**, raconté plus haut : c'est lui qui a dicté toute l'architecture.
 - **Publier sans rien laisser fuiter.** Un dépôt public sur un homelab, c'est vite une liste d'adresses et de noms de machines. J'ai écrit un script de vérification qui tourne avant chaque commit, chaque push, et sur GitHub.
 
+## Installer
+
+L'appli s'installe et se met à jour avec [Obtainium](https://github.com/ImranR98/Obtainium), directement depuis les Releases de ce dépôt : [**ajouter à Obtainium**](https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/Zeid-Ibraheem/homelab-control).
+
+Elle ne sert à rien seule : il faut aussi installer le serveur et la tour, avec tes propres réglages (juste en dessous).
+
 ## Le dépôt
 
 ```
@@ -71,12 +77,13 @@ homelab-control/
 ├── tower/      scripts et services de la tour
 ├── config/     modèles de configuration, avec des valeurs fictives
 ├── docs/       feuille de route et modèle de sécurité
+├── tools/      nouvelle version de l'appli (release.sh)
 ├── scripts/    vérifications avant publication, installation des hooks
 └── .githooks/  hooks Git (avant commit, message, avant push)
 ```
 
 <details>
-<summary><b>Installer</b></summary>
+<summary><b>Installer le serveur et la tour</b></summary>
 
 ```bash
 git clone <adresse-du-dépôt>
@@ -88,7 +95,7 @@ La configuration de chaque machine part du modèle `config/homelab.conf.example`
 
 - [`server/README.md`](server/README.md) : installer le serveur, les actions, l'allumage programmé
 - [`tower/README.md`](tower/README.md) : installer la tour, l'extinction automatique
-- [`app/README.md`](app/README.md) : construire et installer l'appli
+- [`app/README.md`](app/README.md) : configurer l'appli, ou la construire soi-même
 
 </details>
 

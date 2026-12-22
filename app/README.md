@@ -30,9 +30,15 @@ Elle ne parle qu'au serveur, en SSH, avec sa propre clé ; le serveur relaie ver
 | Réseau | Aucune autre connexion : ni service tiers, ni statistiques, ni services Google |
 | Révocation | Retirer la ligne qui finit par `homelab-app` de `/var/lib/homelab/.ssh/authorized_keys` sur le serveur, et celle qui finit par `homelab-terminal` des `~/.ssh/authorized_keys` de ton compte |
 
+## Installer sur le téléphone
+
+Avec [Obtainium](https://github.com/ImranR98/Obtainium) : [ajouter l'application](https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/Zeid-Ibraheem/homelab-control), puis **Installer**. Obtainium propose ensuite chaque nouvelle version, et les mises à jour gardent les clés et les réglages.
+
+**Si l'application a été installée par câble ou par fichier** : elle est signée avec la clé de test du PC, et Android refuse de la remplacer par la version publiée. Il faut la désinstaller une fois (de tous les profils du téléphone), ce qui **efface ses clés et ses réglages**. Noter d'abord ce qui est dans les réglages, garder un autre accès au serveur ouvert, puis refaire la première utilisation et retirer les anciennes clés (voir « Révocation » plus haut).
+
 ## Construire l'application
 
-L'APK se construit sur ta machine : aucun service extérieur, et la signature reste chez toi. Exemple sur Arch, à faire une fois :
+Pas nécessaire pour utiliser l'application : c'est pour la modifier. Exemple sur Arch, à faire une fois :
 
 ```bash
 sudo pacman -S --needed git unzip jdk17-openjdk
@@ -52,7 +58,7 @@ flutter doctor --android-licenses           # accepter les licences
 flutter doctor                              # la ligne « Android toolchain » doit être cochée
 ```
 
-Il faut Flutter 3.38 ou plus récent (`flutter --version`). Construire :
+Il faut exactement la version de Flutter écrite dans `pubspec.yaml` (ligne `flutter:`), la même que sur GitHub. Construire :
 
 ```bash
 cd app
@@ -65,16 +71,16 @@ flutter build apk --release
 
 L'APK se trouve dans `build/app/outputs/flutter-apk/app-release.apk`. Les fichiers créés par `flutter create` (dossier `android/`, `pubspec.lock`, `.metadata`) peuvent être commités : ils ne contiennent rien de personnel, et les fichiers locaux (`local.properties`, `build/`) sont ignorés par Git.
 
-**Signature** : l'APK est signé avec la clé de développement de ta machine (`~/.android/debug.keystore`). Garde ce fichier (et sauvegarde-le) : une mise à jour signée par une autre clé ne s'installe pas par-dessus, il faudrait désinstaller l'application et donc recréer sa clé SSH.
+**Signature** : un APK construit à la main est signé avec la clé de test de ta machine. Il ne peut ni remplacer la version d'Obtainium, ni être remplacé par elle.
 
-## Installer sur le téléphone
+## Publier une version
 
-- **Par câble** (le plus simple pour les mises à jour) : activer les options pour les développeurs et le débogage USB sur le téléphone, le brancher, puis `~/Android/Sdk/platform-tools/adb install -r build/app/outputs/flutter-apk/app-release.apk` (`platform-tools` s'installe avec `~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager platform-tools`).
-- **Par fichier** : copier l'APK sur le téléphone et l'ouvrir avec l'application Fichiers, en autorisant l'installation depuis cette source.
+```bash
+tools/release.sh patch        # ou minor, major : version, CHANGELOG, commit et étiquette
+git push --follow-tags origin main
+```
 
-Pour une mise à jour : `git pull`, `flutter build apk --release`, puis la même commande `adb install -r` : la clé et les réglages sont conservés.
-
-**Depuis la version 0.6** (stockage chiffré changé de méthode) : les réglages enregistrés par la 0.6 ne sont pas relus. Refaire la première utilisation (nouvelle clé), puis retirer l'ancienne ligne `homelab-app` de `/var/lib/homelab/.ssh/authorized_keys` sur le serveur.
+GitHub (`.github/workflows/release.yml`) teste, construit et signe l'APK, vérifie qu'il est signé avec la bonne clé, puis le publie dans une Release. La clé de signature est dans les secrets du dépôt, jamais dans le code : `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, et l'empreinte attendue dans la variable `ANDROID_CERT_SHA256`.
 
 ## Première utilisation
 
@@ -135,6 +141,7 @@ Si la détection de mouvement est active sur le serveur (`MOTION_DETECT="yes"`, 
 | Fichier | Rôle |
 |---|---|
 | `lib/main.dart` | Démarrage, choix entre configuration et tableau de bord |
+| `lib/src/app_info.dart` | Version affichée dans les réglages |
 | `lib/src/app_key.dart` | Création de la clé Ed25519 au format OpenSSH |
 | `lib/src/ssh_link.dart` | Connexions SSH, vérification des clés des machines, tunnel |
 | `lib/src/remote_shell.dart` | Session du terminal, vers le serveur ou vers la tour par le serveur |
